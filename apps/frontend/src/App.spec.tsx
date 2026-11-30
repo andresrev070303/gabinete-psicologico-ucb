@@ -42,7 +42,10 @@ describe('Application access flow', () => {
     );
     fetcher.mockResolvedValueOnce(new Response(null, { status: 204 }));
     render(<App />);
-    await screen.findByRole('heading', { name: 'Inicio', level: 1 });
+    await screen.findByRole('heading', {
+      name: /^(Buenos días|Buenas tardes|Buenas noches), Test\.$/u,
+      level: 1,
+    });
     expect(
       screen.getByRole('navigation', { name: 'Navegación principal' }),
     ).toBeDefined();

@@ -40,7 +40,7 @@ Esta organización corresponde a la presentación del sistema cliente-servidor c
 | Auxiliar / pasante | Mis actividades y horas, práctica y casos asignados                                                     |
 | Tesista            | Proyecto, Mis actividades y horas, práctica y documentos                                                |
 
-Los menús de cuentas y auditoría requieren los permisos recibidos de la API. Una cuenta con varios perfiles combina sus menús sin duplicarlos. Ocultar controles en el frontend no sustituye la autorización del backend.
+Los menús de cuentas y auditoría requieren los permisos recibidos de la API. Invitación, edición de rol y reincorporación permiten seleccionar un único rol operativo. La edición ofrece **Sin rol operativo** para retirar expresamente el acceso. Las cuentas previas con varios perfiles requieren elegir cuál conservar al editar; abrir el formulario no modifica sus accesos. Sus menús siguen combinándose sin duplicados. El backend también rechaza nuevas asignaciones múltiples. Ocultar controles en el frontend no sustituye la autorización del backend.
 
 Pasante es una denominación de práctica dentro del perfil auxiliar existente; este rediseño no agrega un sexto rol de seguridad.
 
@@ -60,7 +60,7 @@ El acceso continúa siendo por invitación. La ayuda del login explica cómo con
 
 ## Estilo y accesibilidad
 
-Paleta: amarillo `#FFC145`, celeste `#2D9CDB`, azul `#1B4F72`, crema `#FDF6E3` y texto `#2C3E50`. Incluye estados de error, foco visible, etiquetas de campos, mostrar/ocultar contraseña, enlace para saltar al contenido y menú móvil con diálogo nativo.
+Paleta: amarillo `#FFC145`, celeste `#2D9CDB`, azul `#1B4F72`, crema `#FDF6E3` y texto `#2C3E50`. Se usa una sola familia tipográfica del sistema. El workspace tiene un menú lateral azul compacto, con perfil y accesos por rol, selección amarilla y cierre de sesión al pie. En pantallas pequeñas se abre como diálogo nativo. La cabecera mantiene la campana y Mi cuenta. El inicio presenta accesos rápidos en tarjetas, con acentos crema, amarillo y azul, sin cifras de ejemplo ni gráficos decorativos. El saludo utiliza la hora de Bolivia: Buenos días de 06:00 a 11:59, Buenas tardes de 12:00 a 18:59 y Buenas noches en el resto del horario. Se actualiza cada minuto y al recuperar el foco, sin consultas de red ni efectos en el vencimiento de sesión. Incluye estados de error, foco visible, etiquetas de campos, mostrar/ocultar contraseña y enlace para saltar al contenido.
 
 El símbolo de la aplicación es propio de esta interfaz y no representa un logotipo oficial de la universidad. No se incorporan fuentes externas ni bibliotecas nuevas.
 

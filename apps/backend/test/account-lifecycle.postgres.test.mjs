@@ -124,7 +124,14 @@ test.each(['assistant', 'degree_student'])(
     ).expect(403);
   },
 );
-test.each([['administrator'], ['director'], [], ['assistant', 'assistant']])(
+test.each([
+  ['administrator'],
+  ['director'],
+  [],
+  ['assistant', 'assistant'],
+  ['psychologist', 'assistant'],
+  ['psychologist', 'assistant', 'degree_student'],
+])(
   'rejects invalid or escalating roles %j without partial writes',
   async (...roleCodes) => {
     const count = (
@@ -215,17 +222,17 @@ test('edits operational names/contact while preserving email and forbidding prot
     email: 'changed@example.test',
   }).expect(400);
 });
-test('atomically changes multiple roles, revokes both sessions and retains the former grant', async () => {
+test('atomically replaces the operational role, revokes both sessions and retains the former grant', async () => {
   const account = await activeAccount();
   const one = cookie(await signIn(account.account.email).expect(200));
   const two = cookie(await signIn(account.account.email).expect(200));
   await call('put', `/accounts/${account.account.accountId}/roles`, {
-    roleCodes: ['assistant', 'degree_student'],
+    roleCodes: ['assistant'],
   }).expect(204);
   await call('get', '/auth/me', undefined, one).expect(401);
   await call('get', '/auth/me', undefined, two).expect(401);
   const signed = await signIn(account.account.email).expect(200);
-  expect(signed.body.identity.roles).toEqual(['assistant', 'degree_student']);
+  expect(signed.body.identity.roles).toEqual(['assistant']);
   expect(
     (
       await fixture.owner.query(
@@ -234,6 +241,20 @@ test('atomically changes multiple roles, revokes both sessions and retains the f
       )
     ).rows[0].count,
   ).toBe('1');
+});
+test('rejects multiple roles without changing the current role or closing the session', async () => {
+  const account = await activeAccount();
+  const signed = cookie(await signIn(account.account.email).expect(200));
+  await call('put', `/accounts/${account.account.accountId}/roles`, {
+    roleCodes: ['assistant', 'degree_student'],
+  }).expect(400);
+  const current = await call('get', '/auth/me', undefined, signed).expect(200);
+  expect(current.body.identity.roles).toEqual(['psychologist']);
+  const grants = await fixture.owner.query(
+    'SELECT count(*) FROM iam.account_role WHERE account_id=$1',
+    [account.account.accountId],
+  );
+  expect(grants.rows[0].count).toBe('1');
 });
 test('keeps an account administrable after its final role is revoked and prevents elevation', async () => {
   const account = await activeAccount();
@@ -286,7 +307,16 @@ test('disables access logically, revokes sessions/links/roles and keeps the pers
     ).rows[0].reason,
   ).toBe('Practice period completed');
 });
-test('reinvites with newly selected roles and never resurrects old links, passwords or sessions', async () => {
+test('rejects reinvitation with multiple roles without invalidating the pending invitation', async () => {
+  const account = await invite();
+  await call('post', `/accounts/${account.account.accountId}/reinvitations`, {
+    roleCodes: ['assistant', 'degree_student'],
+  }).expect(400);
+  await activate(account);
+  const signed = await signIn(account.account.email).expect(200);
+  expect(signed.body.identity.roles).toEqual(['psychologist']);
+});
+test('reinvites with the newly selected role and never resurrects old links, passwords or sessions', async () => {
   const account = await activeAccount();
   const id = account.account.accountId;
   await call('post', `/accounts/${id}/disable`, {

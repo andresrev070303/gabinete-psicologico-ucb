@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import {
   cleanup,
+  act,
   fireEvent,
   render,
   screen,
@@ -42,8 +43,31 @@ describe('Workspace screens', () => {
   });
   afterEach(() => {
     cleanup();
+    vi.useRealTimers();
     vi.unstubAllGlobals();
     vi.unstubAllEnvs();
+  });
+  it('updates the greeting as time changes in Bolivia without requesting business data', () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-11-29T15:59:30Z'));
+    render(<Workspace {...props()} />);
+    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe(
+      'Buenos días, Carla.',
+    );
+    act(() => {
+      vi.advanceTimersByTime(60_000);
+    });
+    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe(
+      'Buenas tardes, Carla.',
+    );
+    act(() => {
+      vi.setSystemTime(new Date('2026-11-29T23:00:00Z'));
+      window.dispatchEvent(new Event('focus'));
+    });
+    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe(
+      'Buenas noches, Carla.',
+    );
+    expect(fetcher).not.toHaveBeenCalled();
   });
 
   it('opens future sections without fetching or writing business data', () => {
@@ -59,8 +83,8 @@ describe('Workspace screens', () => {
     ).toBeDefined();
     expect(fetcher).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole('button', { name: 'Volver al inicio' }));
-    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe(
-      'Inicio',
+    expect(screen.getByRole('heading', { level: 1 }).textContent).toMatch(
+      /^(Buenos días|Buenas tardes|Buenas noches), Carla\.$/u,
     );
   });
 
@@ -119,8 +143,8 @@ describe('Workspace screens', () => {
         identity={{ ...director, roles: ['degree_student'], permissions: [] }}
       />,
     );
-    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe(
-      'Inicio',
+    expect(screen.getByRole('heading', { level: 1 }).textContent).toMatch(
+      /^(Buenos días|Buenas tardes|Buenas noches), Carla\.$/u,
     );
     expect(navigation().queryByRole('button', { name: 'Usuarios' })).toBeNull();
     expect(

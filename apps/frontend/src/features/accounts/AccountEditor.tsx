@@ -119,19 +119,23 @@ export function AccountEditor({
         permitted('roles.assign_operational') &&
         permitted('roles.revoke_operational') && (
           <form
-            aria-label="Cambiar perfiles operativos"
+            aria-label="Cambiar rol operativo"
             onSubmit={(event) => {
               void submit(event, (data, signal) =>
                 changeRoles(account.accountId, selectedRoles(data), signal),
               );
             }}
           >
-            <OperationalRoleFields roles={account.roles} disabled={busy} />
+            <OperationalRoleFields
+              roles={account.roles}
+              disabled={busy}
+              allowUnassigned
+            />
             <p>
-              Cambiar los perfiles cierra las sesiones de esta cuenta. Una
-              selección vacía revoca todos sus perfiles operativos.
+              Cambiar el rol cierra las sesiones de esta cuenta. Selecciona «Sin
+              rol operativo» para retirar su acceso operativo.
             </p>
-            <button disabled={busy}>Guardar perfiles</button>
+            <button disabled={busy}>Guardar rol</button>
           </form>
         )}
       {account.status !== 'disabled' &&

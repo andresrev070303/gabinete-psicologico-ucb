@@ -6,6 +6,7 @@ import { WorkspaceContent } from './WorkspaceContent';
 import { WorkspaceSidebar } from './WorkspaceSidebar';
 import { getNavigation } from './navigation';
 import type { WorkspaceSection } from './navigation';
+import { useGreeting } from './useGreeting';
 import { NotificationBell } from '../notifications/NotificationBell';
 import type { RecordKey } from '../institutional/institutional.types';
 import {
@@ -21,6 +22,7 @@ export function Workspace({
   onSessionEnded,
 }: AuthenticatedWorkspaceProps) {
   const [selected, setSelected] = useState<WorkspaceSection>('home');
+  const greeting = useGreeting();
   const [menuOpen, setMenuOpen] = useState(false);
   const [institutionalTarget, setInstitutionalTarget] =
     useState<RecordKey | null>(null);
@@ -61,6 +63,9 @@ export function Workspace({
     items,
     selected: current.id,
     busy,
+    displayName: `${identity.givenNames} ${identity.familyNames}`,
+    roleSummary,
+    initials,
     onNavigate: navigate,
     onClose: () => closeMenu(),
     onSignOut,
@@ -72,7 +77,7 @@ export function Workspace({
         <a className="skip-link" href="#workspace-content">
           Saltar al contenido
         </a>
-        <aside className="workspace-sidebar">
+        <aside className="workspace-sidebar" aria-label="Espacio de trabajo">
           <WorkspaceSidebar {...sidebarProps} />
         </aside>
         <dialog
@@ -90,62 +95,60 @@ export function Workspace({
           </div>
         </dialog>
         <div className="workspace-main">
-          <header className="workspace-header">
-            <div className="header-location">
-              <button
-                ref={menuButton}
-                type="button"
-                className="icon-button mobile-menu-button"
-                aria-label="Abrir menú"
-                aria-expanded={menuOpen}
-                aria-controls="mobile-navigation"
-                onClick={openMenu}
-              >
-                <Icon name="menu" />
-              </button>
-              <span>Gabinete de Servicios Psicológicos</span>
-            </div>
-            <div className="workspace-header-actions">
-              {identity.permissions.includes('notifications.read_own') &&
-                identity.roles.some((role) =>
-                  [
-                    'director',
-                    'psychologist',
-                    'assistant',
-                    'degree_student',
-                  ].includes(role),
-                ) && (
-                  <NotificationBell
-                    key={identity.accountId}
-                    onOpen={(key) => {
-                      setInstitutionalTarget(key);
-                      setInstitutionalRequest((value) => value + 1);
-                      setSelected('institutional');
-                      closeMenu(false);
-                      requestAnimationFrame(() =>
-                        contentHeading.current?.focus(),
-                      );
-                    }}
-                  />
-                )}
-              <button
-                className="user-summary"
-                type="button"
-                onClick={() => navigate('profile')}
-                aria-label="Abrir mi cuenta"
-              >
-                <span className="user-avatar" aria-hidden="true">
-                  {initials}
-                </span>
-                <span>
-                  <strong>
-                    {identity.givenNames} {identity.familyNames}
-                  </strong>
-                  <small>{roleSummary}</small>
-                </span>
-              </button>
-            </div>
-          </header>
+          <div className="workspace-topbar">
+            <header className="workspace-header">
+              <div className="header-location">
+                <button
+                  ref={menuButton}
+                  type="button"
+                  className="icon-button mobile-menu-button"
+                  aria-label="Abrir menú"
+                  aria-expanded={menuOpen}
+                  aria-controls="mobile-navigation"
+                  onClick={openMenu}
+                >
+                  <Icon name="menu" />
+                </button>
+                <div className="header-context">
+                  <span>Gabinete de Servicios Psicológicos</span>
+                  <small>UCB · Cochabamba</small>
+                </div>
+              </div>
+              <div className="workspace-header-actions">
+                {identity.permissions.includes('notifications.read_own') &&
+                  identity.roles.some((role) =>
+                    [
+                      'director',
+                      'psychologist',
+                      'assistant',
+                      'degree_student',
+                    ].includes(role),
+                  ) && (
+                    <NotificationBell
+                      key={identity.accountId}
+                      onOpen={(key) => {
+                        setInstitutionalTarget(key);
+                        setInstitutionalRequest((value) => value + 1);
+                        setSelected('institutional');
+                        closeMenu(false);
+                        requestAnimationFrame(() =>
+                          contentHeading.current?.focus(),
+                        );
+                      }}
+                    />
+                  )}
+                <button
+                  className="header-account-button"
+                  type="button"
+                  onClick={() => navigate('profile')}
+                  aria-label="Abrir mi cuenta"
+                >
+                  <Icon name="person" />
+                  <span>Mi cuenta</span>
+                </button>
+              </div>
+            </header>
+          </div>
           <PracticumTimerBar />
           <main
             id="workspace-content"
@@ -154,13 +157,13 @@ export function Workspace({
           >
             <div className="page-heading">
               <div>
-                <span className="eyebrow">TU GABINETE, EN UN MISMO LUGAR</span>
                 <h1 ref={contentHeading} tabIndex={-1}>
-                  {current.label}
+                  {current.id === 'home'
+                    ? `${greeting}, ${identity.givenNames}.`
+                    : current.label}
                 </h1>
-                <p>{current.description}</p>
+                {current.id !== 'home' && <p>{current.description}</p>}
               </div>
-              <span className="role-badge">{roleSummary}</span>
             </div>
             {error && (
               <p className="feedback" role="alert">

@@ -5,7 +5,6 @@ export const operationalRoles: readonly OperationalRole[] = [
   'degree_student',
 ];
 export function selectedRoles(data: FormData): OperationalRole[] {
-  return operationalRoles.filter((role) =>
-    data.getAll('roleCodes').includes(role),
-  );
+  const role = operationalRoles.find((role) => data.get('roleCodes') === role);
+  return role ? [role] : [];
 }

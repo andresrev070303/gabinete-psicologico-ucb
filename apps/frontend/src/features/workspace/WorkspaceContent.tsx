@@ -70,13 +70,7 @@ export function WorkspaceContent({
         );
       break;
     case 'home':
-      return (
-        <HomePanel
-          givenNames={identity.givenNames}
-          items={items}
-          onNavigate={onNavigate}
-        />
-      );
+      return <HomePanel items={items} onNavigate={onNavigate} />;
     case 'accounts':
       if (identity.permissions.includes('accounts.read'))
         return <AccountsPanel key={identity.accountId} identity={identity} />;

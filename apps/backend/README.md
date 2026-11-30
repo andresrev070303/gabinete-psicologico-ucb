@@ -68,17 +68,17 @@ Reinicia ambos procesos y prueba con datos ficticios:
 1. Ingresa como Director. Para administrar accesos, la contraseña debe haberse
    verificado hace menos de diez minutos; vuelve a ingresar si es necesario.
 2. En **Accounts / Invite an operational account**, registra nombre, apellidos,
-   correo y los roles operativos elegidos expresamente.
+   correo y un único rol operativo elegido expresamente.
 3. Con el modo manual predeterminado, abre el enlace en otro perfil de navegador
    sin una sesión previa. Establece la contraseña del destinatario y luego ingresa
    con su correo. La invitación dura 24 horas y sólo admite una activación.
 4. Comprueba que un Psicólogo puede gestionar su propio acceso, pero no listar
    cuentas ajenas. Repite para Auxiliar y Titulación.
 5. Con el Director, usa **Manage account** para corregir nombres/teléfono, cambiar
-   roles, emitir recuperación, deshabilitar o reincorporar. El correo de acceso no
+   el rol, emitir recuperación, deshabilitar o reincorporar. El correo de acceso no
    se modifica en este primer módulo. La baja pide motivo y conserva el historial.
-6. Al cambiar roles o deshabilitar, las sesiones anteriores dejan de autorizar.
-   Reincorporar exige roles nuevos y otra activación; no revive concesiones previas.
+6. Al cambiar el rol o deshabilitar, las sesiones anteriores dejan de autorizar.
+   Reincorporar exige elegir un rol y otra activación; no revive concesiones previas.
 7. En cualquier cuenta, abre **Manage my access**: cambia el teléfono, consulta o
    revoca sesiones propias y cambia la contraseña demostrando la actual. El cambio
    revoca todas las sesiones y vuelve a la pantalla de ingreso.
@@ -271,11 +271,11 @@ Endpoints implementados:
 | `POST /accounts/director-invitations`           | Crea una cuenta pendiente y un enlace de activación; exige permiso y autenticación reciente del Administrador.     |
 | `POST /auth/activations`                        | Establece la contraseña y consume el enlace atómicamente; 204 sin cookie de navegación.                            |
 | `POST /accounts/:id/director-assignment`        | Designa o sustituye al Director con historial y revocación de sesiones; 204.                                       |
-| `POST /accounts/operational-invitations`        | Invita personal con roles operativos predefinidos; 201.                                                            |
+| `POST /accounts/operational-invitations`        | Invita personal con un único rol operativo predefinido; 201.                                                       |
 | `PATCH /accounts/:id/profile`                   | Corrige nombres y teléfono dentro del alcance; 204.                                                                |
-| `PUT /accounts/:id/roles`                       | Reemplaza expresamente los roles operativos y revoca sesiones; 204.                                                |
+| `PUT /accounts/:id/roles`                       | Reemplaza el rol operativo o revoca el acceso con `roleCodes: []`; revoca sesiones; 204.                           |
 | `POST /accounts/:id/disable`                    | Baja lógica con motivo, revocación de sesiones, roles y enlaces; 204.                                              |
-| `POST /accounts/:id/reinvitations`              | Nuevo enlace y roles seleccionados; no revive accesos; 201.                                                        |
+| `POST /accounts/:id/reinvitations`              | Nuevo enlace y un rol operativo seleccionado; no revive accesos; 201.                                              |
 | `POST /accounts/:id/password-reset-invitations` | Recuperación de un solo uso dentro del alcance; 201.                                                               |
 | `GET /auth/sessions`                            | Sólo sesiones interactivas propias todavía utilizables.                                                            |
 | `POST /auth/sessions/:id/revocations`           | Revoca una sesión propia; 204.                                                                                     |

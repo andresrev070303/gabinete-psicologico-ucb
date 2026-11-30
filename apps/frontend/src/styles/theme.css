@@ -134,7 +134,8 @@ textarea:focus {
 input:disabled {
   opacity: 0.7;
 }
-input[type='checkbox'] {
+input[type='checkbox'],
+input[type='radio'] {
   width: 18px;
   min-height: 18px;
   height: 18px;
@@ -174,16 +175,16 @@ legend {
   font-size: 0.88rem;
   font-weight: 650;
 }
-fieldset label:has(input[type='checkbox']),
-label:has(> input[type='checkbox']) {
+fieldset label:has(input:is([type='checkbox'], [type='radio'])),
+label:has(> input:is([type='checkbox'], [type='radio'])) {
   display: flex;
   align-items: flex-start;
   gap: 0.6rem;
   font-weight: 400;
   padding: 0.3rem 0;
 }
-fieldset input[type='checkbox'],
-label > input[type='checkbox'] {
+fieldset input:is([type='checkbox'], [type='radio']),
+label > input:is([type='checkbox'], [type='radio']) {
   margin-top: 0.2rem;
 }
 form button[type='submit'],

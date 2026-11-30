@@ -1,3 +1,4 @@
+import { WorkspaceNavigation } from './WorkspaceNavigation';
 import { Brand } from '../../components/Brand';
 import { Icon } from '../../components/Icon';
 import type { NavigationItem, WorkspaceSection } from './navigation';
@@ -6,6 +7,9 @@ type WorkspaceSidebarProps = Readonly<{
   items: readonly NavigationItem[];
   selected: WorkspaceSection;
   busy: boolean;
+  displayName: string;
+  roleSummary: string;
+  initials: string;
   mobile?: boolean;
   onNavigate: (section: WorkspaceSection) => void;
   onClose: () => void;
@@ -16,6 +20,9 @@ export function WorkspaceSidebar({
   items,
   selected,
   busy,
+  displayName,
+  roleSummary,
+  initials,
   mobile = false,
   onNavigate,
   onClose,
@@ -36,39 +43,33 @@ export function WorkspaceSidebar({
           </button>
         )}
       </div>
-      <p className="sidebar-caption">ESPACIO DE TRABAJO</p>
-      <nav
-        className="workspace-navigation"
-        aria-label={mobile ? 'Navegación móvil' : 'Navegación principal'}
+      <button
+        type="button"
+        className={`sidebar-profile${selected === 'profile' ? ' is-active' : ''}`}
+        aria-label={`Mi cuenta de ${displayName}`}
+        aria-current={selected === 'profile' ? 'page' : undefined}
+        onClick={() => onNavigate('profile')}
       >
-        {items
-          .filter((item) => item.id !== 'profile')
-          .map((item) => (
-            <button
-              key={item.id}
-              type="button"
-              className={`navigation-item${selected === item.id ? ' is-active' : ''}`}
-              aria-current={selected === item.id ? 'page' : undefined}
-              onClick={() => onNavigate(item.id)}
-            >
-              <Icon name={item.icon} />
-              <span>{item.label}</span>
-              {!item.available && (
-                <span className="navigation-dot" aria-label="Próximamente" />
-              )}
-            </button>
-          ))}
-      </nav>
-      <div className="sidebar-footer">
-        <button
-          type="button"
-          className={`navigation-item${selected === 'profile' ? ' is-active' : ''}`}
-          aria-current={selected === 'profile' ? 'page' : undefined}
-          onClick={() => onNavigate('profile')}
-        >
-          <Icon name="person" />
+        <span className="sidebar-avatar" aria-hidden="true">
+          {initials}
+        </span>
+        <span className="sidebar-profile-copy">
+          <strong>{displayName}</strong>
+          <small>{roleSummary}</small>
           <span>Mi cuenta</span>
-        </button>
+        </span>
+        <Icon name="arrow" />
+      </button>
+      <div className="sidebar-menu">
+        <p className="sidebar-caption">Mi espacio</p>
+        <WorkspaceNavigation
+          items={items}
+          selected={selected}
+          mobile={mobile}
+          onNavigate={onNavigate}
+        />
+      </div>
+      <div className="sidebar-footer">
         <button
           type="button"
           className="navigation-item"

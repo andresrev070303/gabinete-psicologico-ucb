@@ -23,14 +23,13 @@ export function validateOperationalRoles(
 ): OperationalRole[] {
   if (
     !Array.isArray(value) ||
-    value.length > 3 ||
+    value.length > 1 ||
     (!allowEmpty && value.length === 0) ||
-    !value.every(isOperationalRole) ||
-    new Set(value).size !== value.length
+    !value.every(isOperationalRole)
   ) {
-    throw new Error('Select distinct predefined operational roles.');
+    throw new Error('Select a single predefined operational role.');
   }
-  return [...value].sort();
+  return [...value];
 }
 export function normalizeContactPhone(value: unknown): string | null {
   if (value === null || value === '') return null;

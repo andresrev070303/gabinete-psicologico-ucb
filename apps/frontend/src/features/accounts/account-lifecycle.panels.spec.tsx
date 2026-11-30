@@ -52,7 +52,7 @@ describe('Operational access screens', () => {
     vi.unstubAllGlobals();
     vi.unstubAllEnvs();
   });
-  it('lets the director invite a psychologist and reports an email failure without losing the saved invitation', async () => {
+  it('invites with only the selected role and retains the invitation after an email failure', async () => {
     fetcher.mockResolvedValueOnce(
       Response.json({ items: [], total: 0, page: 1, pageSize: 20 }),
     );
@@ -77,9 +77,22 @@ describe('Operational access screens', () => {
     fireEvent.change(screen.getByLabelText('Correo electrónico'), {
       target: { value: account.email },
     });
-    fireEvent.submit(
-      screen.getByRole('form', { name: 'Invitar cuenta del equipo' }),
-    );
+    const form = screen.getByRole('form', {
+      name: 'Invitar cuenta del equipo',
+    });
+    const roles = within(form);
+    fireEvent.click(roles.getByRole('radio', { name: 'Auxiliar / pasante' }));
+    fireEvent.click(roles.getByRole('radio', { name: 'Tesista' }));
+    fireEvent.click(roles.getByRole('radio', { name: 'Psicólogo' }));
+    expect(
+      roles
+        .getAllByRole<HTMLInputElement>('radio')
+        .filter((role) => role.checked),
+    ).toHaveLength(1);
+    expect(
+      roles.queryByRole('radio', { name: 'Sin rol operativo' }),
+    ).toBeNull();
+    fireEvent.submit(form);
     await screen.findByText(/no pudimos confirmar el envío del correo/u);
     expect(screen.queryByLabelText('Enlace de activación')).toBeNull();
     expect(
@@ -218,13 +231,71 @@ describe('Operational access screens', () => {
       />,
     );
     const form = screen.getByRole('form', {
-      name: 'Cambiar perfiles operativos',
+      name: 'Cambiar rol operativo',
     });
-    fireEvent.click(within(form).getByRole('checkbox', { name: 'Psicólogo' }));
+    fireEvent.click(
+      within(form).getByRole('radio', { name: 'Sin rol operativo' }),
+    );
     fireEvent.submit(form);
     await waitFor(() => expect(fetcher).toHaveBeenCalledOnce());
     expect(JSON.parse(fetcher.mock.calls[0]![1]!.body as string)).toEqual({
       roleCodes: [],
+    });
+  });
+  it('replaces the previous role instead of adding a second role', async () => {
+    fetcher.mockResolvedValueOnce(new Response(null, { status: 204 }));
+    render(
+      <AccountEditor
+        account={account}
+        identity={director}
+        onChanged={vi.fn().mockResolvedValue(undefined)}
+        onLink={vi.fn()}
+        onClose={vi.fn()}
+      />,
+    );
+    const form = screen.getByRole('form', { name: 'Cambiar rol operativo' });
+    const roles = within(form);
+    expect(
+      roles.getByRole<HTMLInputElement>('radio', { name: 'Psicólogo' }).checked,
+    ).toBe(true);
+    fireEvent.click(roles.getByRole('radio', { name: 'Auxiliar / pasante' }));
+    expect(
+      roles.getByRole<HTMLInputElement>('radio', { name: 'Psicólogo' }).checked,
+    ).toBe(false);
+    fireEvent.submit(form);
+    await waitFor(() => expect(fetcher).toHaveBeenCalledOnce());
+    expect(JSON.parse(fetcher.mock.calls[0]![1]!.body as string)).toEqual({
+      roleCodes: ['assistant'],
+    });
+  });
+  it('requires an explicit choice before replacing legacy multiple roles', async () => {
+    fetcher.mockResolvedValueOnce(new Response(null, { status: 204 }));
+    render(
+      <AccountEditor
+        account={{ ...account, roles: ['psychologist', 'assistant'] }}
+        identity={director}
+        onChanged={vi.fn().mockResolvedValue(undefined)}
+        onLink={vi.fn()}
+        onClose={vi.fn()}
+      />,
+    );
+    const form = screen.getByRole<HTMLFormElement>('form', {
+      name: 'Cambiar rol operativo',
+    });
+    const roles = within(form);
+    expect(
+      roles
+        .getAllByRole<HTMLInputElement>('radio')
+        .some((role) => role.checked),
+    ).toBe(false);
+    expect(form.checkValidity()).toBe(false);
+    expect(fetcher).not.toHaveBeenCalled();
+    fireEvent.click(roles.getByRole('radio', { name: 'Tesista' }));
+    expect(form.checkValidity()).toBe(true);
+    fireEvent.submit(form);
+    await waitFor(() => expect(fetcher).toHaveBeenCalledOnce());
+    expect(JSON.parse(fetcher.mock.calls[0]![1]!.body as string)).toEqual({
+      roleCodes: ['degree_student'],
     });
   });
   it('reinvites a disabled account with newly selected roles and a fresh private link', async () => {
@@ -246,10 +317,16 @@ describe('Operational access screens', () => {
       />,
     );
     const form = screen.getByRole('form', { name: 'Volver a invitar' });
-    fireEvent.click(within(form).getByRole('checkbox', { name: 'Psicólogo' }));
     fireEvent.click(
-      within(form).getByRole('checkbox', { name: 'Auxiliar / pasante' }),
+      within(form).getByRole('radio', { name: 'Auxiliar / pasante' }),
     );
+    expect(
+      within(form).getByRole<HTMLInputElement>('radio', { name: 'Psicólogo' })
+        .checked,
+    ).toBe(false);
+    expect(
+      within(form).queryByRole('radio', { name: 'Sin rol operativo' }),
+    ).toBeNull();
     fireEvent.submit(form);
     await waitFor(() => expect(link).toHaveBeenCalledOnce());
     expect(JSON.parse(fetcher.mock.calls[0]![1]!.body as string)).toEqual({
@@ -299,7 +376,7 @@ describe('Operational access screens', () => {
       />,
     );
     fireEvent.submit(
-      screen.getByRole('form', { name: 'Cambiar perfiles operativos' }),
+      screen.getByRole('form', { name: 'Cambiar rol operativo' }),
     );
     await screen.findByRole('alert');
     expect(screen.getByRole('alert').textContent).toContain(
