@@ -72,7 +72,7 @@ async function main() {
     terminal.close();
   }
   const password = await readSecret(
-    'Password (15-128 characters, input hidden): ',
+    'Password (minimum 10 characters, uppercase, lowercase, number and symbol; input hidden): ',
   );
   const confirmation = await readSecret('Repeat password (input hidden): ');
   if (password !== confirmation) throw new Error('The passwords do not match.');

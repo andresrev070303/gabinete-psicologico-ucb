@@ -64,6 +64,58 @@ describe('AuthenticationPanel', () => {
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
+  it('shows local errors under the fields without native browser validation or a sign-in request', async () => {
+    fetchMock.mockResolvedValueOnce(new Response(null, { status: 401 }));
+    render(<AuthenticationPanel />);
+    const form = screen.getByRole<HTMLFormElement>('form', {
+      name: 'Ingresar',
+    });
+    await waitFor(() =>
+      expect(
+        (screen.getByLabelText('Correo electrónico') as HTMLInputElement)
+          .disabled,
+      ).toBe(false),
+    );
+    fireEvent.change(screen.getByLabelText('Correo electrónico'), {
+      target: { value: 'invalid' },
+    });
+    fireEvent.submit(form);
+    expect(form.noValidate).toBe(true);
+    const email = screen.getByLabelText('Correo electrónico');
+    expect(email.getAttribute('aria-invalid')).toBe('true');
+    expect(
+      document.getElementById(email.getAttribute('aria-describedby')!)
+        ?.textContent,
+    ).toContain('correo electrónico válido');
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('places backend validation errors under the corresponding login field', async () => {
+    fetchMock.mockResolvedValueOnce(new Response(null, { status: 401 }));
+    fetchMock.mockResolvedValueOnce(
+      Response.json(
+        {
+          code: 'validation_failed',
+          fieldErrors: { email: 'invalid_email' },
+          message: 'private detail',
+        },
+        { status: 400 },
+      ),
+    );
+    await signInForm();
+    expect((await screen.findByRole('alert')).textContent).toBe(
+      'Ingresa un correo electrónico válido.',
+    );
+    expect(
+      screen
+        .getByLabelText('Correo electrónico')
+        .getAttribute('aria-describedby'),
+    ).toBe('sign-in-email-error');
+    expect(
+      (screen.getByLabelText('Contraseña') as HTMLInputElement).value,
+    ).toBe('');
+  });
+
   it('signs in, signs out and clears the submitted password', async () => {
     fetchMock.mockResolvedValueOnce(new Response(null, { status: 401 }));
     fetchMock.mockResolvedValueOnce(Response.json(authenticated));

@@ -4,7 +4,7 @@ const input = {
   givenNames: 'Test',
   familyNames: 'Administrator',
   email: 'admin@example.test',
-  password: 'A long test passphrase',
+  password: 'A long test passphrase.1',
 };
 
 function fixture() {
@@ -23,7 +23,7 @@ function fixture() {
 describe('BootstrapAdministrator', () => {
   it('normalizes identity fields, hashes the exact password and returns only public identity', async () => {
     const { useCase, store, hasher } = fixture();
-    const password = '  a private passphrase  ';
+    const password = '  A private passphrase.1  ';
     const result = await useCase.execute({
       ...input,
       givenNames: ' Test ',
@@ -60,7 +60,7 @@ describe('BootstrapAdministrator', () => {
     ['email', 'a@example'],
     ['email', 'a@.test'],
     ['email', `${'x'.repeat(245)}@example.test`],
-    ['password', 'x'.repeat(14)],
+    ['password', 'Aa1!xxxxx'],
     ['password', 'x'.repeat(129)],
   ])(
     'rejects invalid %s without hashing or writing (%s)',
@@ -74,7 +74,7 @@ describe('BootstrapAdministrator', () => {
     },
   );
 
-  it.each(['x'.repeat(15), 'x'.repeat(128), '🔐'.repeat(15)])(
+  it.each(['Abcdefg1!x', `Aa1!${'x'.repeat(124)}`, `Áb1🔐${'é'.repeat(6)}`])(
     'accepts the password length boundaries and Unicode characters',
     async (password) => {
       const { useCase, hasher } = fixture();

@@ -195,11 +195,19 @@ administradora. Se utiliza exclusivamente al instalar en una base vacía.
 5. Verifica en el editor SQL de Neon los conteos esperados: **1 cuenta, 5 roles,
    15 permisos y 18 concesiones de permiso a rol**.
 
-La contraseña admite entre 15 y 128 caracteres Unicode, incluyendo espacios. Se usa
+La contraseña exige mínimo 10 caracteres, al menos una mayúscula, una minúscula,
+un dígito y un símbolo. El límite técnico es de 128 caracteres Unicode, incluyendo
+espacios, que no sustituyen al símbolo. No se evalúan contraseñas débiles ni filtradas. Se usa
 `PasswordHasher` de `@nestjs/authentication`, con scrypt y sus parámetros por defecto;
 la biblioteca aplica NFKC internamente tanto al generar como al verificar el hash.
 No se imprime ni almacena la contraseña en texto claro. Las pruebas usan un coste
 menor exclusivamente para sus cuentas desechables.
+
+Nombres y apellidos son obligatorios; se normalizan a NFC, recortando espacios
+externos y reduciendo los repetidos, sin cambiar mayúsculas ni tildes. Admiten
+letras Unicode, guiones y apóstrofos y rechazan números y otros símbolos, con
+un máximo de 160 caracteres normalizados. Invitaciones y edición de cuentas
+devuelven errores por campo: obligatorio, formato inválido o exceso de longitud.
 
 Persona, cuenta, roles, permisos y concesiones se guardan en una sola transacción.
 La auditoría utiliza el actor de sistema `bootstrap-first-admin` y una petición UUID,

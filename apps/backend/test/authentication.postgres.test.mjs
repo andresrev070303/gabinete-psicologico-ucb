@@ -31,7 +31,7 @@ const databaseName = `auth_test_${randomUUID().replaceAll('-', '')}`;
 const role = `auth_runtime_${randomUUID().replaceAll('-', '')}`;
 const rolePassword = randomBytes(32).toString('hex');
 const passwords = new PasswordHasher({ logN: 10 });
-const password = 'A long test passphrase';
+const password = 'A long test passphrase.1';
 const tokens = new SessionTokens();
 const origin = 'http://localhost:5173';
 let owner;

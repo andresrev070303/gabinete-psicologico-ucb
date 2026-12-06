@@ -12,6 +12,15 @@ import {
 import { OperationalRoleFields } from './OperationalRoleFields';
 import { selectedRoles } from './operational-roles';
 import { getUserError } from '../../lib/presentation';
+import { FieldError } from '../../components/FieldError';
+import { RequiredMark } from '../../components/RequiredMark';
+import {
+  getNameError,
+  hasFieldErrors,
+  IdentityValidationError,
+  normalizeName,
+} from '../../lib/identity-validation';
+import { useFieldErrors } from '../../lib/useFieldErrors';
 
 export function AccountEditor({
   account,
@@ -28,6 +37,7 @@ export function AccountEditor({
 }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const { fieldErrors, setFieldErrors, clearFieldError } = useFieldErrors();
   const active = useRef<AbortController | null>(null);
   useEffect(() => () => active.current?.abort(), []);
   const permitted = (permission: string) =>
@@ -41,6 +51,18 @@ export function AccountEditor({
   ) {
     event.preventDefault();
     const data = new FormData(event.currentTarget);
+    setError(null);
+    if (data.has('givenNames') && data.has('familyNames')) {
+      const errors = {
+        givenNames: getNameError(String(data.get('givenNames') ?? '')),
+        familyNames: getNameError(
+          String(data.get('familyNames') ?? ''),
+          'familyNames',
+        ),
+      };
+      setFieldErrors(errors);
+      if (hasFieldErrors(errors)) return;
+    }
     const controller = new AbortController();
     active.current = controller;
     setBusy(true);
@@ -53,7 +75,11 @@ export function AccountEditor({
         onClose();
       }
     } catch (failure) {
-      if (!controller.signal.aborted) setError(getUserError(failure));
+      if (!controller.signal.aborted) {
+        if (failure instanceof IdentityValidationError)
+          setFieldErrors(failure.fields);
+        else setError(getUserError(failure));
+      }
     } finally {
       if (!controller.signal.aborted) setBusy(false);
     }
@@ -66,13 +92,18 @@ export function AccountEditor({
       {operational && permitted('accounts.update_operational') && (
         <form
           aria-label="Editar datos de la cuenta"
+          noValidate
           onSubmit={(event) => {
             void submit(event, (data, signal) =>
               updateAccount(
                 account.accountId,
                 {
-                  givenNames: String(data.get('givenNames')),
-                  familyNames: String(data.get('familyNames')),
+                  givenNames: normalizeName(
+                    String(data.get('givenNames') ?? ''),
+                  ),
+                  familyNames: normalizeName(
+                    String(data.get('familyNames') ?? ''),
+                  ),
                   contactPhone:
                     String(data.get('contactPhone') ?? '').trim() || null,
                 },
@@ -82,25 +113,47 @@ export function AccountEditor({
           }}
         >
           <label>
-            Nombres
+            <span>
+              Nombres
+              <RequiredMark />
+            </span>
             <input
               name="givenNames"
               defaultValue={account.givenNames}
-              maxLength={160}
               required
               disabled={busy}
+              aria-invalid={!!fieldErrors.givenNames}
+              aria-describedby={
+                fieldErrors.givenNames ? 'edit-given-names-error' : undefined
+              }
+              onChange={() => clearFieldError('givenNames')}
             />
           </label>
+          <FieldError
+            id="edit-given-names-error"
+            message={fieldErrors.givenNames}
+          />
           <label>
-            Apellidos
+            <span>
+              Apellidos
+              <RequiredMark />
+            </span>
             <input
               name="familyNames"
               defaultValue={account.familyNames}
-              maxLength={160}
               required
               disabled={busy}
+              aria-invalid={!!fieldErrors.familyNames}
+              aria-describedby={
+                fieldErrors.familyNames ? 'edit-family-names-error' : undefined
+              }
+              onChange={() => clearFieldError('familyNames')}
             />
           </label>
+          <FieldError
+            id="edit-family-names-error"
+            message={fieldErrors.familyNames}
+          />
           <label>
             Teléfono de contacto
             <input
@@ -155,7 +208,10 @@ export function AccountEditor({
             }}
           >
             <label>
-              Motivo de desactivación
+              <span>
+                Motivo de desactivación
+                <RequiredMark />
+              </span>
               <input
                 name="reason"
                 minLength={5}
@@ -166,8 +222,11 @@ export function AccountEditor({
             </label>
             <label>
               <input type="checkbox" required disabled={busy} />
-              Confirmo la desactivación de esta cuenta y la revocación de sus
-              accesos.
+              <span>
+                Confirmo la desactivación de esta cuenta y la revocación de sus
+                accesos.
+                <RequiredMark />
+              </span>
             </label>
             <button disabled={busy}>Desactivar cuenta</button>
           </form>
@@ -217,8 +276,11 @@ export function AccountEditor({
           >
             <label>
               <input type="checkbox" required disabled={busy} />
-              Confirmo la emisión de un enlace privado de recuperación. Las
-              sesiones se cerrarán al restablecer la contraseña.
+              <span>
+                Confirmo la emisión de un enlace privado de recuperación. Las
+                sesiones se cerrarán al restablecer la contraseña.
+                <RequiredMark />
+              </span>
             </label>
             <button disabled={busy}>Emitir enlace de recuperación</button>
           </form>

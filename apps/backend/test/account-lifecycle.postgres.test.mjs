@@ -334,7 +334,7 @@ test('reinvites with the newly selected role and never resurrects old links, pas
     { token: account.activationToken, password },
     null,
   ).expect(400);
-  const newPassword = 'A new and private testing passphrase';
+  const newPassword = 'A new and private testing passphrase.1';
   await activate(next, newPassword);
   await signIn(account.account.email).expect(401);
   expect(
@@ -411,7 +411,7 @@ test('expires a recovery link without changing the existing password', async () 
     '/auth/activations',
     {
       token: reset.activationToken,
-      password: 'A rejected replacement password',
+      password: 'A rejected replacement password.1',
     },
     null,
   ).expect(400);
@@ -427,7 +427,7 @@ test('resets a password once and only revokes sessions when the new password com
     )
   ).body;
   await call('get', '/auth/me', undefined, signed).expect(200);
-  const next = 'The recipient chooses this passphrase';
+  const next = 'The recipient chooses this passphrase.1';
   await activate(reset, next);
   await call('get', '/auth/me', undefined, signed).expect(401);
   await signIn(account.account.email).expect(401);
@@ -503,7 +503,7 @@ test('requires the current password and revokes every old session after an own p
   const account = await activeAccount();
   const first = await signIn(account.account.email).expect(200);
   const second = await signIn(account.account.email).expect(200);
-  const next = 'My new personal testing passphrase';
+  const next = 'My new personal testing passphrase.1';
   await call(
     'post',
     '/auth/password-change',

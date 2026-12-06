@@ -12,7 +12,7 @@ import { BootstrapAdministrator } from '../../src/modules/identity/application/b
 import { PostgresIdentityBootstrapStore } from '../../src/modules/identity/infrastructure/postgres-identity-bootstrap.store.js';
 import { configureApplication } from '../../src/configure-application.js';
 
-export const password = 'A long testing passphrase';
+export const password = 'A long testing passphrase.1';
 export const origin = 'http://localhost:5173';
 export async function createIdentityFixture({
   practicum = false,

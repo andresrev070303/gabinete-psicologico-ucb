@@ -34,8 +34,11 @@ describe('Account input validation', () => {
   it('preserves a valid passphrase and rejects short or oversized passwords', () => {
     const activation = new ActivateAccountPipe();
     expect(
-      activation.transform({ token: 'token', password: ' a long passphrase ' }),
-    ).toEqual({ token: 'token', password: ' a long passphrase ' });
+      activation.transform({
+        token: 'token',
+        password: ' A long passphrase.1 ',
+      }),
+    ).toEqual({ token: 'token', password: ' A long passphrase.1 ' });
     for (const password of ['short', 'x'.repeat(129)])
       expect(() =>
         activation.transform({ token: 'token', password }),

@@ -9,6 +9,7 @@ import {
   normalizeIdentityName,
   validateNewPassword,
 } from '../domain/identity-input.js';
+import { validateIdentityInput } from './identity-input-validation.js';
 
 function fields(
   value: unknown,
@@ -30,17 +31,12 @@ export class InviteDirectorPipe implements PipeTransform<
 > {
   transform(value: unknown): InviteDirectorInput {
     const input = fields(value, ['givenNames', 'familyNames', 'email']);
-    try {
-      return {
-        givenNames: normalizeIdentityName(input.givenNames, 'givenNames'),
-        familyNames: normalizeIdentityName(input.familyNames, 'familyNames'),
-        email: normalizeIdentityEmail(input.email),
-      };
-    } catch {
-      throw new BadRequestException(
-        'Provide valid names and an email address.',
-      );
-    }
+    return validateIdentityInput({
+      givenNames: () => normalizeIdentityName(input.givenNames, 'givenNames'),
+      familyNames: () =>
+        normalizeIdentityName(input.familyNames, 'familyNames'),
+      email: () => normalizeIdentityEmail(input.email),
+    });
   }
 }
 @Injectable()
@@ -50,20 +46,18 @@ export class ActivateAccountPipe implements PipeTransform<
 > {
   transform(value: unknown): ActivateAccountInput {
     const input = fields(value, ['token', 'password']);
-    if (typeof input.token !== 'string' || input.token.length > 128)
-      throw new BadRequestException(
-        'Provide an activation token and a password of 15 to 128 characters.',
-      );
-    try {
-      return {
-        token: input.token,
-        password: validateNewPassword(input.password),
-      };
-    } catch {
-      throw new BadRequestException(
-        'password must contain between 15 and 128 characters.',
-      );
-    }
+    if (
+      typeof input.token !== 'string' ||
+      !input.token ||
+      input.token.length > 128
+    )
+      throw new BadRequestException('Provide a valid activation token.');
+    return {
+      token: input.token,
+      ...validateIdentityInput({
+        password: () => validateNewPassword(input.password),
+      }),
+    };
   }
 }
 @Injectable()

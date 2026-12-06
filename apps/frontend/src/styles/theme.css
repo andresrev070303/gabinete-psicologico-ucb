@@ -8,8 +8,8 @@
   --color-muted: #536578;
   --color-border: #dce3e8;
   --color-soft: #f5f8fa;
-  --color-error: #a52a27;
-  --color-error-soft: #fff1ee;
+  --color-error: #d32f2f;
+  --color-error-soft: #fff1f2;
   --color-success: #1c654d;
   --radius: 16px;
   --shadow: 0 10px 36px rgb(27 79 114 / 7%);
@@ -147,6 +147,11 @@ label {
   font-size: 0.9rem;
   font-weight: 600;
 }
+.required-mark::after {
+  content: ' *';
+  color: var(--color-error);
+  font-weight: 700;
+}
 a {
   color: var(--color-navy);
   text-underline-offset: 3px;
@@ -212,6 +217,39 @@ form button:not([type]):hover:not(:disabled),
 }
 [role='status'] {
   overflow-wrap: anywhere;
+}
+.field-error[role='alert'] {
+  color: var(--color-error);
+  margin: 0;
+  padding: 0;
+  background: none;
+  font-size: 0.85rem;
+  font-weight: 500;
+  line-height: 1.4;
+}
+:root :is(input, select, textarea)[aria-invalid='true'] {
+  --field-background: var(--color-error-soft);
+  --field-text: var(--color-error);
+  color: var(--field-text);
+  border-color: var(--color-error);
+  background: var(--field-background);
+  caret-color: var(--field-text);
+}
+:root
+  :is(input, select, textarea)[aria-invalid='true']:is(:focus, :focus-visible) {
+  outline: 2px solid var(--color-error);
+  outline-offset: 2px;
+}
+/* Keep browser autofill in the same neutral or invalid state as other inputs. */
+input:autofill {
+  box-shadow: inset 0 0 0 1000px var(--field-background, var(--color-soft));
+  -webkit-text-fill-color: var(--field-text, var(--color-ink));
+  caret-color: var(--field-text, var(--color-ink));
+}
+input:-webkit-autofill {
+  box-shadow: inset 0 0 0 1000px var(--field-background, var(--color-soft));
+  -webkit-text-fill-color: var(--field-text, var(--color-ink));
+  caret-color: var(--field-text, var(--color-ink));
 }
 @media (prefers-reduced-motion: reduce) {
   *,

@@ -3,6 +3,7 @@ import type { PipeTransform } from '@nestjs/common';
 import {
   normalizeIdentityName,
   validateNewPassword,
+  validateCurrentPassword,
 } from '../domain/identity-input.js';
 import {
   normalizeContactPhone,
@@ -10,6 +11,7 @@ import {
   validateOperationalRoles,
 } from '../domain/account-lifecycle.rules.js';
 import { InviteDirectorPipe } from './account-management.pipes.js';
+import { validateIdentityInput } from './identity-input-validation.js';
 
 export function accountFields(
   value: unknown,
@@ -28,6 +30,7 @@ function validated<T>(work: () => T): T {
   try {
     return work();
   } catch (error) {
+    if (error instanceof BadRequestException) throw error;
     throw new BadRequestException(
       error instanceof Error ? error.message : 'Invalid account data.',
     );
@@ -48,7 +51,9 @@ export class InviteOperationalPipe implements PipeTransform {
         familyNames: input.familyNames,
         email: input.email,
       }),
-      roleCodes: validateOperationalRoles(input.roleCodes),
+      ...validateIdentityInput({
+        roleCodes: () => validateOperationalRoles(input.roleCodes),
+      }),
     }));
   }
 }
@@ -61,8 +66,11 @@ export class UpdateAccountPipe implements PipeTransform {
       'contactPhone',
     ]);
     return validated(() => ({
-      givenNames: normalizeIdentityName(input.givenNames, 'givenNames'),
-      familyNames: normalizeIdentityName(input.familyNames, 'familyNames'),
+      ...validateIdentityInput({
+        givenNames: () => normalizeIdentityName(input.givenNames, 'givenNames'),
+        familyNames: () =>
+          normalizeIdentityName(input.familyNames, 'familyNames'),
+      }),
       contactPhone: normalizeContactPhone(input.contactPhone),
     }));
   }
@@ -87,16 +95,10 @@ export class DisableAccountPipe implements PipeTransform {
 export class ChangePasswordPipe implements PipeTransform {
   transform(value: unknown) {
     const input = accountFields(value, ['currentPassword', 'newPassword']);
-    if (
-      typeof input.currentPassword !== 'string' ||
-      input.currentPassword.length < 1 ||
-      input.currentPassword.length > 1024
-    )
-      throw new BadRequestException('Provide your current password.');
-    return validated(() => ({
-      currentPassword: input.currentPassword as string,
-      newPassword: validateNewPassword(input.newPassword),
-    }));
+    return validateIdentityInput({
+      currentPassword: () => validateCurrentPassword(input.currentPassword),
+      newPassword: () => validateNewPassword(input.newPassword),
+    });
   }
 }
 @Injectable()

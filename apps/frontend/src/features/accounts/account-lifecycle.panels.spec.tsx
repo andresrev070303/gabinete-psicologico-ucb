@@ -130,6 +130,33 @@ describe('Operational access screens', () => {
     });
     expect(close).toHaveBeenCalledOnce();
   });
+  it('validates empty and malformed names while editing a profile', async () => {
+    render(
+      <AccountEditor
+        account={account}
+        identity={director}
+        onChanged={vi.fn()}
+        onLink={vi.fn()}
+        onClose={vi.fn()}
+      />,
+    );
+    const form = screen.getByRole('form', {
+      name: 'Editar datos de la cuenta',
+    });
+    const names = within(form).getByLabelText('Nombres');
+    fireEvent.change(names, { target: { value: '' } });
+    fireEvent.submit(form);
+    expect(screen.getByRole('alert').textContent).toBe(
+      'Los nombres son obligatorios.',
+    );
+    expect(names.getAttribute('aria-describedby')).toBe(
+      'edit-given-names-error',
+    );
+    fireEvent.change(names, { target: { value: 'Ana2' } });
+    fireEvent.submit(form);
+    expect(screen.getByRole('alert').textContent).toContain('solo letras');
+    expect(fetcher).not.toHaveBeenCalled();
+  });
   it('requires an explicit disable action and submits its reason', async () => {
     fetcher.mockResolvedValueOnce(new Response(null, { status: 204 }));
     render(
@@ -200,7 +227,7 @@ describe('Operational access screens', () => {
       target: { value: 'old password' },
     });
     fireEvent.change(screen.getByLabelText('Nueva contraseña'), {
-      target: { value: 'a new private passphrase' },
+      target: { value: 'A new private passphrase.1' },
     });
     fireEvent.change(screen.getByLabelText('Repetir contraseña nueva'), {
       target: { value: 'different' },
@@ -212,7 +239,7 @@ describe('Operational access screens', () => {
     expect(fetcher).toHaveBeenCalledTimes(2);
     fetcher.mockResolvedValueOnce(new Response(null, { status: 204 }));
     fireEvent.change(screen.getByLabelText('Repetir contraseña nueva'), {
-      target: { value: 'a new private passphrase' },
+      target: { value: 'A new private passphrase.1' },
     });
     fireEvent.submit(
       screen.getByRole('form', { name: 'Cambiar mi contraseña' }),

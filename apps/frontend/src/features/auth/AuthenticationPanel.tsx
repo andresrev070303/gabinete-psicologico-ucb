@@ -5,6 +5,14 @@ import { Icon } from '../../components/Icon';
 import { getRoleSummary } from '../../lib/presentation';
 import type { AuthenticatedIdentity } from './auth.types';
 import { useAuthentication } from './useAuthentication';
+import { FieldError } from '../../components/FieldError';
+import {
+  getEmailError,
+  getCurrentPasswordError,
+  hasFieldErrors,
+  IdentityValidationError,
+} from '../../lib/identity-validation';
+import { useFieldErrors } from '../../lib/useFieldErrors';
 
 export type AuthenticatedWorkspaceProps = Readonly<{
   identity: AuthenticatedIdentity['identity'];
@@ -24,11 +32,21 @@ export function AuthenticationPanel({
   const [password, setPassword] = useState('');
   const [passwordVisible, setPasswordVisible] = useState(false);
   const [helpVisible, setHelpVisible] = useState(false);
+  const { fieldErrors, setFieldErrors, clearFieldError } = useFieldErrors();
 
   async function submit(event: FormEvent<HTMLFormElement>): Promise<void> {
     event.preventDefault();
+    const errors = {
+      email: getEmailError(email),
+      password: getCurrentPasswordError(password),
+    };
+    setFieldErrors(errors);
+    if (hasFieldErrors(errors)) return;
     try {
       await authenticate({ email, password });
+    } catch (failure) {
+      if (failure instanceof IdentityValidationError)
+        setFieldErrors(failure.fields);
     } finally {
       setPassword('');
       setPasswordVisible(false);
@@ -86,6 +104,7 @@ export function AuthenticationPanel({
         )}
         <form
           aria-label="Ingresar"
+          noValidate
           onSubmit={(event) => {
             void submit(event);
           }}
@@ -98,14 +117,24 @@ export function AuthenticationPanel({
               type="email"
               autoComplete="username"
               placeholder="nombre@ejemplo.com"
-              maxLength={254}
               required
               value={email}
               disabled={state.busy}
-              aria-describedby={state.error ? 'sign-in-error' : undefined}
-              onChange={(event) => setEmail(event.target.value)}
+              aria-invalid={!!fieldErrors.email}
+              aria-describedby={
+                fieldErrors.email
+                  ? 'sign-in-email-error'
+                  : state.error
+                    ? 'sign-in-error'
+                    : undefined
+              }
+              onChange={(event) => {
+                setEmail(event.target.value);
+                clearFieldError('email');
+              }}
             />
           </div>
+          <FieldError id="sign-in-email-error" message={fieldErrors.email} />
           <label htmlFor="sign-in-password">Contraseña</label>
           <div className="input-wrapper">
             <Icon name="lock" />
@@ -117,8 +146,18 @@ export function AuthenticationPanel({
               required
               value={password}
               disabled={state.busy}
-              aria-describedby={state.error ? 'sign-in-error' : undefined}
-              onChange={(event) => setPassword(event.target.value)}
+              aria-invalid={!!fieldErrors.password}
+              aria-describedby={
+                fieldErrors.password
+                  ? 'sign-in-password-error'
+                  : state.error
+                    ? 'sign-in-error'
+                    : undefined
+              }
+              onChange={(event) => {
+                setPassword(event.target.value);
+                clearFieldError('password');
+              }}
             />
             <button
               type="button"
@@ -133,6 +172,10 @@ export function AuthenticationPanel({
               <Icon name={passwordVisible ? 'eyeOff' : 'eye'} />
             </button>
           </div>
+          <FieldError
+            id="sign-in-password-error"
+            message={fieldErrors.password}
+          />
           <button
             type="button"
             className="help-link"

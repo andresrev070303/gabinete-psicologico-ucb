@@ -63,10 +63,10 @@ describe('Application access flow', () => {
     render(<App activationToken="private-test-token" />);
     expect(fetcher).not.toHaveBeenCalled();
     fireEvent.change(screen.getByLabelText('Nueva contraseña'), {
-      target: { value: 'a private testing passphrase' },
+      target: { value: 'A private testing passphrase.1' },
     });
     fireEvent.change(screen.getByLabelText('Repetir contraseña'), {
-      target: { value: 'a private testing passphrase' },
+      target: { value: 'A private testing passphrase.1' },
     });
     fireEvent.submit(
       screen.getByRole('form', { name: 'Activación de cuenta' }),

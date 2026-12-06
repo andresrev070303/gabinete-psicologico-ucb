@@ -1,4 +1,8 @@
 import { apiRequest } from '../../lib/api-client';
+import {
+  IdentityValidationError,
+  readIdentityValidation,
+} from '../../lib/identity-validation';
 import type {
   AccountPage,
   AccountSummary,
@@ -29,6 +33,22 @@ export async function check(response: Response): Promise<void> {
       'La gestión de cuentas no está disponible temporalmente. Intenta nuevamente.',
     );
   const body: unknown = await response.json().catch(() => null);
+  if (response.status === 400) {
+    const validation = readIdentityValidation(body);
+    if (validation) throw validation;
+  }
+  if (response.status === 409 && record(body) && body.code === 'email_conflict')
+    throw new IdentityValidationError({
+      email: 'Ya existe una cuenta con este correo electrónico.',
+    });
+  if (
+    response.status === 400 &&
+    record(body) &&
+    body.code === 'invalid_password'
+  )
+    throw new IdentityValidationError({
+      currentPassword: 'La contraseña actual es incorrecta.',
+    });
   const messages: Record<string, string> = {
     reauthentication_required:
       'Para cambiar accesos, cierra sesión e ingresa nuevamente.',

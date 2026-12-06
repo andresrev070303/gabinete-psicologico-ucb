@@ -2,6 +2,16 @@ import { useEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import { activateAccount } from './accounts.api';
 import { getUserError } from '../../lib/presentation';
+import { FieldError } from '../../components/FieldError';
+import { RequiredMark } from '../../components/RequiredMark';
+import {
+  getNewPasswordError,
+  getConfirmationError,
+  hasFieldErrors,
+  IdentityValidationError,
+  PASSWORD_REQUIREMENTS,
+} from '../../lib/identity-validation';
+import { useFieldErrors } from '../../lib/useFieldErrors';
 
 export function ActivationPanel({
   token,
@@ -15,15 +25,18 @@ export function ActivationPanel({
   const [complete, setComplete] = useState(false);
   const [password, setPassword] = useState('');
   const [confirmation, setConfirmation] = useState('');
+  const { fieldErrors, setFieldErrors, clearFieldError } = useFieldErrors();
   const active = useRef<AbortController | null>(null);
   useEffect(() => () => active.current?.abort(), []);
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setError(null);
-    if (password !== confirmation) {
-      setError('Las contraseñas deben coincidir.');
-      return;
-    }
+    const errors = {
+      password: getNewPasswordError(password),
+      confirmation: getConfirmationError(password, confirmation),
+    };
+    setFieldErrors(errors);
+    if (hasFieldErrors(errors)) return;
     const controller = new AbortController();
     active.current = controller;
     setBusy(true);
@@ -31,7 +44,11 @@ export function ActivationPanel({
       await activateAccount(token, password, controller.signal);
       if (!controller.signal.aborted) setComplete(true);
     } catch (failure) {
-      if (!controller.signal.aborted) setError(getUserError(failure));
+      if (!controller.signal.aborted) {
+        if (failure instanceof IdentityValidationError)
+          setFieldErrors(failure.fields);
+        else setError(getUserError(failure));
+      }
     } finally {
       if (!controller.signal.aborted) {
         setBusy(false);
@@ -61,24 +78,50 @@ export function ActivationPanel({
       ) : (
         <form
           aria-label="Activación de cuenta"
+          noValidate
           onSubmit={(event) => {
             void submit(event);
           }}
         >
-          <p>Elige una contraseña o frase de 15 a 128 caracteres.</p>
-          <label htmlFor="activation-password">Nueva contraseña</label>
+          <label htmlFor="activation-password">
+            <span>
+              Nueva contraseña
+              <RequiredMark />
+            </span>
+          </label>
           <input
             id="activation-password"
             type="password"
             autoComplete="new-password"
-            minLength={15}
-            maxLength={256}
             required
             value={password}
             disabled={busy}
-            onChange={(event) => setPassword(event.target.value)}
+            aria-invalid={!!fieldErrors.password}
+            aria-describedby={
+              fieldErrors.password
+                ? 'activation-password-error'
+                : 'activation-password-hint'
+            }
+            onChange={(event) => {
+              setPassword(event.target.value);
+              clearFieldError('password');
+              clearFieldError('confirmation');
+            }}
           />
-          <label htmlFor="activation-confirmation">Repetir contraseña</label>
+          {fieldErrors.password ? (
+            <FieldError
+              id="activation-password-error"
+              message={fieldErrors.password}
+            />
+          ) : (
+            <p id="activation-password-hint">{PASSWORD_REQUIREMENTS}</p>
+          )}
+          <label htmlFor="activation-confirmation">
+            <span>
+              Repetir contraseña
+              <RequiredMark />
+            </span>
+          </label>
           <input
             id="activation-confirmation"
             type="password"
@@ -86,7 +129,20 @@ export function ActivationPanel({
             required
             value={confirmation}
             disabled={busy}
-            onChange={(event) => setConfirmation(event.target.value)}
+            aria-invalid={!!fieldErrors.confirmation}
+            aria-describedby={
+              fieldErrors.confirmation
+                ? 'activation-confirmation-error'
+                : undefined
+            }
+            onChange={(event) => {
+              setConfirmation(event.target.value);
+              clearFieldError('confirmation');
+            }}
+          />
+          <FieldError
+            id="activation-confirmation-error"
+            message={fieldErrors.confirmation}
           />
           <button type="submit" disabled={busy}>
             {busy ? 'Guardando…' : 'Guardar contraseña'}

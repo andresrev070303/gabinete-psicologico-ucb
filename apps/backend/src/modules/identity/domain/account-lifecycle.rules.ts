@@ -1,5 +1,6 @@
 import { OPERATIONAL_ROLE_CODES } from './identity-catalog.js';
 import { hasControlCharacters } from './identity-input.js';
+import { IdentityInputError } from './identity-input-error.js';
 
 export type OperationalRole = (typeof OPERATIONAL_ROLE_CODES)[number];
 export function isOperationalRole(value: unknown): value is OperationalRole {
@@ -27,7 +28,10 @@ export function validateOperationalRoles(
     (!allowEmpty && value.length === 0) ||
     !value.every(isOperationalRole)
   ) {
-    throw new Error('Select a single predefined operational role.');
+    throw new IdentityInputError(
+      'invalid_role',
+      'Select a single predefined operational role.',
+    );
   }
   return [...value];
 }

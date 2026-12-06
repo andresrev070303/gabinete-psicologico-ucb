@@ -30,7 +30,7 @@ const input = {
   givenNames: 'Test',
   familyNames: 'Administrator',
   email: 'admin@example.test',
-  password: 'A long test passphrase',
+  password: 'A long test passphrase.1',
 };
 let pool;
 let databaseName;
@@ -179,7 +179,7 @@ test('rejects a second setup and preserves the existing password, grants and aud
     rows: [beforeAccount],
   } = await pool.query('SELECT * FROM iam.account');
   await assert.rejects(
-    useCase.execute({ ...input, password: 'A different long password' }),
+    useCase.execute({ ...input, password: 'A different long password.1' }),
     /already initialized/,
   );
   assert.deepEqual(await identityCounts(), beforeCounts);

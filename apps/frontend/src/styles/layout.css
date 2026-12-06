@@ -44,9 +44,7 @@
   place-items: center;
   min-height: 100svh;
   padding: clamp(20px, 4vw, 48px);
-  background:
-    radial-gradient(ellipse at 80% 0, #fff9eb, transparent 70%),
-    var(--color-cream);
+  background: var(--color-surface);
 }
 .access-content {
   width: 100%;
@@ -59,7 +57,9 @@
   background: var(--color-surface);
   border: 1px solid rgb(27 79 114 / 8%);
   border-radius: 22px;
-  box-shadow: 0 16px 54px rgb(44 62 80 / 7%);
+  box-shadow:
+    0 20px 60px rgb(27 49 66 / 13%),
+    0 4px 14px rgb(27 49 66 / 6%);
 }
 .access-kicker {
   display: flex;
@@ -85,6 +85,13 @@
   margin-bottom: 1.8rem;
   color: var(--color-muted);
   font-size: 0.9rem;
+}
+.authentication-panel > .feedback[role='alert'] {
+  padding: 0;
+  margin-bottom: 1rem;
+  border: 0;
+  background: none;
+  color: var(--color-error);
 }
 .authentication-panel form {
   gap: 0.55rem;
@@ -648,6 +655,12 @@
 .accounts-panel > form {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.form-field {
+  display: grid;
+  align-content: start;
+  gap: 0.4rem;
+  min-width: 0;
 }
 .accounts-panel > form > h3,
 .accounts-panel > form > fieldset {

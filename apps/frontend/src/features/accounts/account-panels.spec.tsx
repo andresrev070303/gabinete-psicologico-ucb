@@ -9,6 +9,10 @@ import {
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ActivationPanel } from './ActivationPanel';
 import { AccountsPanel } from './AccountsPanel';
+import {
+  PASSWORD_COMPOSITION_ERROR,
+  PASSWORD_MINIMUM_ERROR,
+} from '../../lib/identity-validation';
 
 const account = {
   accountId: 'candidate',
@@ -44,9 +48,9 @@ describe('Account management panels', () => {
     vi.unstubAllGlobals();
     vi.unstubAllEnvs();
   });
-  function fillPasswords(confirmation = 'a long testing passphrase') {
+  function fillPasswords(confirmation = 'A long testing passphrase.1') {
     fireEvent.change(screen.getByLabelText('Nueva contraseña'), {
-      target: { value: 'a long testing passphrase' },
+      target: { value: 'A long testing passphrase.1' },
     });
     fireEvent.change(screen.getByLabelText('Repetir contraseña'), {
       target: { value: confirmation },
@@ -68,6 +72,182 @@ describe('Account management panels', () => {
       screen.getByRole('button', { name: 'Ir al inicio de sesión' }),
     );
     expect(complete).toHaveBeenCalledOnce();
+  });
+
+  it('requires every password character type and shows minimum-length guidance below the field', () => {
+    render(<ActivationPanel token="private-token" onComplete={vi.fn()} />);
+    const form = screen.getByRole<HTMLFormElement>('form', {
+      name: 'Activación de cuenta',
+    });
+    expect(form.noValidate).toBe(true);
+    expect(form.textContent).not.toContain('128');
+    fireEvent.change(screen.getByLabelText('Nueva contraseña'), {
+      target: { value: 'abcdefgh12' },
+    });
+    fireEvent.change(screen.getByLabelText('Repetir contraseña'), {
+      target: { value: 'abcdefgh12' },
+    });
+    fireEvent.submit(form);
+    expect(screen.getByRole('alert').textContent).toBe(
+      PASSWORD_COMPOSITION_ERROR,
+    );
+    expect(
+      screen
+        .getByLabelText('Nueva contraseña')
+        .getAttribute('aria-describedby'),
+    ).toBe('activation-password-error');
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('submits a minimum-length password unchanged and maps server errors back to it', async () => {
+    fetchMock.mockResolvedValueOnce(
+      Response.json(
+        {
+          code: 'validation_failed',
+          fieldErrors: { password: 'password_composition' },
+          message: 'private detail',
+        },
+        { status: 400 },
+      ),
+    );
+    render(<ActivationPanel token="private-token" onComplete={vi.fn()} />);
+    const password = 'Abcdefg1!x';
+    for (const name of ['Nueva contraseña', 'Repetir contraseña'])
+      fireEvent.change(screen.getByLabelText(name), {
+        target: { value: password },
+      });
+    fireEvent.submit(
+      screen.getByRole('form', { name: 'Activación de cuenta' }),
+    );
+    expect((await screen.findByRole('alert')).textContent).toBe(
+      PASSWORD_COMPOSITION_ERROR,
+    );
+    expect(JSON.parse(fetchMock.mock.calls[0]![1]!.body as string)).toEqual({
+      token: 'private-token',
+      password,
+    });
+  });
+
+  it('normalizes invitation email and associates a duplicate with its field', async () => {
+    fetchMock.mockResolvedValueOnce(
+      Response.json({ items: [], page: 1, pageSize: 20, total: 0 }),
+    );
+    fetchMock.mockResolvedValueOnce(
+      Response.json({ code: 'email_conflict' }, { status: 409 }),
+    );
+    render(<AccountsPanel identity={administrator} />);
+    await screen.findByText('No hay cuentas disponibles para tu perfil.');
+    fireEvent.change(screen.getByLabelText('Nombres'), {
+      target: { value: 'Test' },
+    });
+    fireEvent.change(screen.getByLabelText('Apellidos'), {
+      target: { value: 'Candidate' },
+    });
+    fireEvent.change(screen.getByLabelText('Correo electrónico'), {
+      target: { value: ' Candidate@EXAMPLE.TEST ' },
+    });
+    fireEvent.submit(
+      screen.getByRole('form', { name: 'Invitar candidato a Director' }),
+    );
+    expect((await screen.findByRole('alert')).textContent).toContain(
+      'Ya existe una cuenta',
+    );
+    expect(JSON.parse(fetchMock.mock.calls[1]![1]!.body as string).email).toBe(
+      'candidate@example.test',
+    );
+    expect(
+      screen
+        .getByLabelText('Correo electrónico')
+        .getAttribute('aria-describedby'),
+    ).toBe('invite-email-error');
+    const email = screen.getByLabelText('Correo electrónico');
+    const field = email.closest('.form-field');
+    const error = screen.getByRole('alert');
+    expect(field?.contains(error)).toBe(true);
+    expect(
+      email.compareDocumentPosition(error) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).not.toBe(0);
+    expect(field?.contains(screen.getByLabelText('Apellidos'))).toBe(false);
+  });
+  it('identifies empty required invitation fields and marks their labels', async () => {
+    fetchMock.mockResolvedValueOnce(
+      Response.json({ items: [], page: 1, pageSize: 20, total: 0 }),
+    );
+    render(<AccountsPanel identity={administrator} />);
+    await screen.findByText('No hay cuentas disponibles para tu perfil.');
+    fireEvent.submit(
+      screen.getByRole('form', { name: 'Invitar candidato a Director' }),
+    );
+    for (const [label, message] of [
+      ['Nombres', 'Los nombres son obligatorios.'],
+      ['Apellidos', 'Los apellidos son obligatorios.'],
+      ['Correo electrónico', 'El correo electrónico es obligatorio.'],
+    ]) {
+      const input = screen.getByLabelText<HTMLInputElement>(label);
+      expect(input.required).toBe(true);
+      expect(
+        input.labels?.[0]
+          ?.querySelector('.required-mark')
+          ?.getAttribute('aria-hidden'),
+      ).toBe('true');
+      expect(
+        document.getElementById(input.getAttribute('aria-describedby')!)
+          ?.textContent,
+      ).toBe(message);
+    }
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+  it('rejects digits in names and submits normalized names without changing case', async () => {
+    fetchMock.mockResolvedValueOnce(
+      Response.json({ items: [], page: 1, pageSize: 20, total: 0 }),
+    );
+    fetchMock.mockResolvedValueOnce(
+      Response.json({ code: 'email_conflict' }, { status: 409 }),
+    );
+    render(<AccountsPanel identity={administrator} />);
+    await screen.findByText('No hay cuentas disponibles para tu perfil.');
+    fireEvent.change(screen.getByLabelText('Nombres'), {
+      target: { value: 'Ana2' },
+    });
+    fireEvent.change(screen.getByLabelText('Apellidos'), {
+      target: { value: ' de  la Cruz ' },
+    });
+    fireEvent.change(screen.getByLabelText('Correo electrónico'), {
+      target: { value: 'candidate@example.test' },
+    });
+    const form = screen.getByRole('form', {
+      name: 'Invitar candidato a Director',
+    });
+    fireEvent.submit(form);
+    expect(screen.getByRole('alert').textContent).toContain('solo letras');
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    fireEvent.change(screen.getByLabelText('Nombres'), {
+      target: { value: ' Mari\u0301a   José ' },
+    });
+    fireEvent.submit(form);
+    await screen.findByText(
+      'Ya existe una cuenta con este correo electrónico.',
+    );
+    expect(
+      JSON.parse(fetchMock.mock.calls[1]![1]!.body as string),
+    ).toMatchObject({ givenNames: 'María José', familyNames: 'de la Cruz' });
+  });
+
+  it('shows the minimum length error first and the composition error once length is sufficient', () => {
+    render(<ActivationPanel token="private-token" onComplete={vi.fn()} />);
+    const form = screen.getByRole('form', { name: 'Activación de cuenta' });
+    for (const [password, message] of [
+      ['short', PASSWORD_MINIMUM_ERROR],
+      ['abcdefghij', PASSWORD_COMPOSITION_ERROR],
+    ]) {
+      for (const name of ['Nueva contraseña', 'Repetir contraseña'])
+        fireEvent.change(screen.getByLabelText(name), {
+          target: { value: password },
+        });
+      fireEvent.submit(form);
+      expect(screen.getByRole('alert').textContent).toBe(message);
+    }
+    expect(fetchMock).not.toHaveBeenCalled();
   });
   it('rejects mismatched passwords locally and reports an unusable link', async () => {
     render(<ActivationPanel token="private-token" onComplete={() => {}} />);
