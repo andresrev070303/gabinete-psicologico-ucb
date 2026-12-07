@@ -12,6 +12,41 @@ import {
 } from './practicum.inputs.js';
 const id = '947043ea-4695-4a4e-a06b-e602cedd26e1';
 describe('Practice request validation', () => {
+  it('normalizes task labels and reports each invalid task field', () => {
+    const valid = {
+      id,
+      title: '  Taller  2026: edición 2  ',
+      projectLabel: '  Extensio\u0301n  UCB ',
+      description: '  Primer párrafo\r\nSegundo párrafo  ',
+      activityKind: 'other',
+      startTimer: false,
+    };
+    expect(parseTask(valid)).toMatchObject({
+      title: 'Taller 2026: edición 2',
+      projectLabel: 'Extensión UCB',
+      description: 'Primer párrafo\nSegundo párrafo',
+    });
+    try {
+      new PracticumInputPipe(parseTask).transform({
+        ...valid,
+        title: 'ab',
+        projectLabel: ' ',
+        description: 'x'.repeat(2001),
+      });
+      expect.fail('Expected validation failure');
+    } catch (error) {
+      expect(error).toMatchObject({
+        response: {
+          code: 'validation_failed',
+          fieldErrors: {
+            title: 'too_short',
+            projectLabel: 'required',
+            description: 'too_long',
+          },
+        },
+      });
+    }
+  });
   it('normalizes bounded directory searches and rejects non-text or forged filters', () => {
     expect(
       parsePlacementPage({ search: '  A\u0301lvaro   Pérez  ', limit: '2' }),

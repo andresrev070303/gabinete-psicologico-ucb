@@ -17,6 +17,12 @@ const fields = [
     type: 'text',
     required: false,
   },
+  {
+    name: 'contactPhone',
+    label: 'Teléfono de contacto',
+    type: 'tel',
+    required: false,
+  },
 ] as const;
 
 export function AccountInvitationDialog({
@@ -62,11 +68,7 @@ export function AccountInvitationDialog({
         <label>
           <span>
             {label}
-            {required ? (
-              <RequiredMark />
-            ) : (
-              <span className="optional-label"> (opcional)</span>
-            )}
+            {required && <RequiredMark />}
           </span>
           <input
             name={name}
@@ -79,7 +81,8 @@ export function AccountInvitationDialog({
                   ? 'Ej. 1A'
                   : undefined
             }
-            autoComplete="off"
+            autoComplete={name === 'contactPhone' ? 'tel' : 'off'}
+            maxLength={name === 'contactPhone' ? 50 : undefined}
             required={required}
             disabled={busy}
             aria-invalid={!!fieldErrors[name]}
@@ -139,8 +142,9 @@ export function AccountInvitationDialog({
         )}
         {fields.slice(0, 3).map(renderField)}
         <div className="account-invitation-document-fields">
-          {fields.slice(3).map(renderField)}
+          {fields.slice(3, 5).map(renderField)}
         </div>
+        {renderField(fields[5])}
         {operational && (
           <OperationalRoleFields
             disabled={busy}

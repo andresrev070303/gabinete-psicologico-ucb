@@ -1,4 +1,6 @@
 import { apiRequest } from '../../lib/api-client';
+import { readFormValidation } from '../../lib/form-validation';
+import { practiceValidationMessages } from './practicum.validation';
 import type {
   EntryChange,
   EntryPage,
@@ -150,6 +152,8 @@ async function request<T>(
   if (!response.ok) {
     if (response.status === 401)
       throw new Error('Tu sesión venció. Ingresa nuevamente para continuar.');
+    const validation = readFormValidation(body, practiceValidationMessages);
+    if (validation) throw validation;
     const code = record(body) && typeof body.code === 'string' ? body.code : '';
     throw new Error(
       Object.hasOwn(messages, code)

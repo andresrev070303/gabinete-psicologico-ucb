@@ -14,6 +14,7 @@ import {
   validateNewPassword,
 } from '../domain/identity-input.js';
 import { validateIdentityInput } from './identity-input-validation.js';
+import { normalizeContactPhone } from '../domain/account-lifecycle.rules.js';
 
 function fields(
   value: unknown,
@@ -40,6 +41,7 @@ export class InviteDirectorPipe implements PipeTransform<
       'email',
       'identityDocNumber',
       'identityDocComplement',
+      'contactPhone',
     ]);
     const { identityDocNumber, identityDocComplement, ...identity } =
       validateIdentityInput({
@@ -51,6 +53,9 @@ export class InviteDirectorPipe implements PipeTransform<
         familyNames: () =>
           normalizeIdentityName(input.familyNames, 'familyNames'),
         email: () => normalizeIdentityEmail(input.email),
+        ...(input.contactPhone === undefined
+          ? {}
+          : { contactPhone: () => normalizeContactPhone(input.contactPhone) }),
       });
     return {
       ...identity,

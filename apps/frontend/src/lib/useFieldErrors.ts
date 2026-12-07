@@ -1,9 +1,11 @@
 import { useState } from 'react';
-import type { FieldErrors, IdentityField } from './identity-validation';
+import type { IdentityField } from './identity-validation';
 
-export function useFieldErrors() {
-  const [fieldErrors, setFieldErrors] = useState<FieldErrors>({});
-  function clearFieldError(field: IdentityField) {
+export function useFieldErrors<Field extends string = IdentityField>() {
+  const [fieldErrors, setFieldErrors] = useState<
+    Partial<Record<Field, string>>
+  >({});
+  function clearFieldError(field: Field) {
     setFieldErrors((current) =>
       current[field] ? { ...current, [field]: undefined } : current,
     );

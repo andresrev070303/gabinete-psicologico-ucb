@@ -13,6 +13,7 @@ import { RecordDetailsPanel } from './RecordDetailsPanel';
 import { RecordActionDialog } from './RecordActionDialog';
 import { InstitutionalPanel } from './InstitutionalPanel';
 import * as api from './institutional.api';
+import { FormValidationError } from '../../lib/form-validation';
 import type { RecordDetails, InstitutionalRecord } from './institutional.types';
 vi.mock('./institutional.api');
 const directorId = '10000000-0000-4000-8000-000000000001',
@@ -70,6 +71,212 @@ beforeEach(() => {
 });
 afterEach(cleanup);
 describe('Unified institutional creation', () => {
+  it('marks required fields and shows descriptive errors under empty or invalid fields without native popups', async () => {
+    render(
+      <RecordDialog
+        accountId={directorId}
+        onSaved={vi.fn()}
+        onClose={vi.fn()}
+      />,
+    );
+    await waitFor(() =>
+      expect(
+        (screen.getByLabelText('Nombre') as HTMLInputElement).disabled,
+      ).toBe(false),
+    );
+    const form = screen.getByRole<HTMLFormElement>('form', {
+      name: 'Datos del registro institucional',
+    });
+    expect(form.noValidate).toBe(true);
+    expect(form.querySelectorAll('.required-mark').length).toBeGreaterThan(3);
+    fireEvent.submit(form);
+    for (const [label, message] of [
+      ['Nombre', 'El nombre es obligatorio.'],
+      ['Fecha de inicio', 'Selecciona la fecha de inicio.'],
+      ['Hora de inicio', 'Ingresa la hora de inicio.'],
+    ]) {
+      const field = screen.getByLabelText(label!);
+      expect(field.getAttribute('aria-invalid')).toBe('true');
+      expect(
+        document.getElementById(field.getAttribute('aria-describedby')!)
+          ?.textContent,
+      ).toBe(message);
+    }
+    expect(api.createRecord).not.toHaveBeenCalled();
+    fireEvent.change(screen.getByLabelText('Nombre'), {
+      target: { value: 'ab' },
+    });
+    fireEvent.submit(form);
+    expect(
+      screen.getByText('El nombre debe tener mínimo 3 caracteres.'),
+    ).toBeDefined();
+  });
+  it('validates institution, code and validity range for agreements before saving normalized text', async () => {
+    render(
+      <RecordDialog
+        accountId={directorId}
+        onSaved={vi.fn()}
+        onClose={vi.fn()}
+      />,
+    );
+    await waitFor(() =>
+      expect(
+        (screen.getByLabelText('Nombre') as HTMLInputElement).disabled,
+      ).toBe(false),
+    );
+    fireEvent.change(screen.getByLabelText('Lugar'), {
+      target: { value: 'Aula 2, UCB' },
+    });
+    fireEvent.change(screen.getByLabelText('¿Qué quieres registrar?'), {
+      target: { value: 'agreement' },
+    });
+    expect(
+      screen.getByLabelText<HTMLInputElement>('Código (opcional)').value,
+    ).toBe('');
+    fireEvent.change(screen.getByLabelText('Nombre'), {
+      target: { value: '  Convenio  2026 – Jose\u0301  ' },
+    });
+    fireEvent.change(screen.getByLabelText('Código (opcional)'), {
+      target: { value: 'CONV@01' },
+    });
+    fireEvent.change(screen.getByLabelText('Fin de vigencia (opcional)'), {
+      target: { value: '2026-12-01' },
+    });
+    const form = screen.getByRole('form', {
+      name: 'Datos del registro institucional',
+    });
+    fireEvent.submit(form);
+    expect(
+      screen.getByText('Selecciona una institución para el convenio.'),
+    ).toBeDefined();
+    expect(screen.getByText(/Usa letras, números, espacios/u)).toBeDefined();
+    expect(
+      screen.getByText(
+        'Selecciona una fecha de inicio antes de indicar el fin.',
+      ),
+    ).toBeDefined();
+    expect(api.createRecord).not.toHaveBeenCalled();
+    fireEvent.change(screen.getByLabelText('Institución'), {
+      target: { value: memberId },
+    });
+    fireEvent.change(screen.getByLabelText('Código (opcional)'), {
+      target: { value: ' CONV/2026-01 ' },
+    });
+    fireEvent.change(screen.getByLabelText('Inicio de vigencia'), {
+      target: { value: '2026-12-02' },
+    });
+    fireEvent.submit(form);
+    expect(
+      screen.getByText('La fecha de fin no puede ser anterior al inicio.'),
+    ).toBeDefined();
+    fireEvent.change(screen.getByLabelText('Inicio de vigencia'), {
+      target: { value: '2026-12-01' },
+    });
+    fireEvent.submit(form);
+    await waitFor(() => expect(api.createRecord).toHaveBeenCalledOnce());
+    expect(vi.mocked(api.createRecord).mock.calls[0]![0]).toMatchObject({
+      title: 'Convenio 2026 – José',
+      code: 'CONV/2026-01',
+      description: null,
+    });
+  });
+  it('validates an inline institution and keeps its errors separate from the record fields', async () => {
+    vi.mocked(api.createInstitution).mockResolvedValue({
+      id: 'new-institution',
+      name: 'Colegio 24 de Septiembre',
+      kind: 'school',
+    });
+    render(
+      <RecordDialog
+        accountId={directorId}
+        onSaved={vi.fn()}
+        onClose={vi.fn()}
+      />,
+    );
+    await waitFor(() =>
+      expect(
+        (screen.getByLabelText('Nombre') as HTMLInputElement).disabled,
+      ).toBe(false),
+    );
+    fireEvent.click(
+      screen.getByRole('button', { name: '+ Añadir institución' }),
+    );
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Guardar institución' }),
+    );
+    expect(
+      screen.getByText('El nombre de la institución es obligatorio.'),
+    ).toBeDefined();
+    fireEvent.change(screen.getByLabelText('Nombre de la institución'), {
+      target: { value: 'ab' },
+    });
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Guardar institución' }),
+    );
+    expect(
+      screen.getByText(
+        'El nombre de la institución debe tener mínimo 3 caracteres.',
+      ),
+    ).toBeDefined();
+    expect(api.createInstitution).not.toHaveBeenCalled();
+    fireEvent.change(screen.getByLabelText('Nombre de la institución'), {
+      target: { value: ' Colegio  24 de Septiembre ' },
+    });
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Guardar institución' }),
+    );
+    await waitFor(() => expect(api.createInstitution).toHaveBeenCalledOnce());
+    expect(vi.mocked(api.createInstitution).mock.calls[0]![0]).toMatchObject({
+      name: 'Colegio 24 de Septiembre',
+      kind: 'school',
+    });
+    expect(api.createRecord).not.toHaveBeenCalled();
+  });
+  it('shows backend field errors below the corresponding field and rejects a reversed activity schedule locally', async () => {
+    vi.mocked(api.updateRecord).mockRejectedValue(
+      new FormValidationError({
+        title: 'El nombre no debe superar 180 caracteres.',
+      }),
+    );
+    render(
+      <RecordDialog
+        details={details}
+        accountId={directorId}
+        onSaved={vi.fn()}
+        onClose={vi.fn()}
+      />,
+    );
+    await waitFor(() =>
+      expect(
+        (screen.getByLabelText('Nombre') as HTMLInputElement).disabled,
+      ).toBe(false),
+    );
+    const form = screen.getByRole('form', {
+      name: 'Datos del registro institucional',
+    });
+    fireEvent.change(screen.getByLabelText('Hora de fin'), {
+      target: { value: '08:00' },
+    });
+    fireEvent.submit(form);
+    expect(
+      screen.getByLabelText('Hora de fin').getAttribute('aria-invalid'),
+    ).toBe('true');
+    expect(
+      screen.getByText('El fin debe ser posterior al inicio de la actividad.'),
+    ).toBeDefined();
+    expect(api.updateRecord).not.toHaveBeenCalled();
+    fireEvent.change(screen.getByLabelText('Hora de fin'), {
+      target: { value: '10:00' },
+    });
+    fireEvent.submit(form);
+    const error = await screen.findByText(
+      'El nombre no debe superar 180 caracteres.',
+    );
+    expect(error.parentElement).toBe(
+      screen.getByLabelText('Nombre').parentElement,
+    );
+    expect(error.classList.contains('field-error')).toBe(true);
+  });
   it('searches by name or institution and resets pagination without showing extra filters', async () => {
     vi.mocked(api.listRecords).mockImplementation(async (filters) => ({
       items: filters.search ? [] : [record],

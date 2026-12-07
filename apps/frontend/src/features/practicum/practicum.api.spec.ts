@@ -5,6 +5,7 @@ import {
   listOwnPlacements,
   listPlacements,
   stopTimer,
+  createTask,
 } from './practicum.api';
 describe('Practice API client', () => {
   const fetcher = vi.fn<typeof fetch>();
@@ -17,6 +18,38 @@ describe('Practice API client', () => {
   afterEach(() => {
     vi.unstubAllGlobals();
     vi.unstubAllEnvs();
+  });
+  it('translates task field errors for inline feedback', async () => {
+    fetcher.mockResolvedValueOnce(
+      Response.json(
+        {
+          code: 'validation_failed',
+          fieldErrors: { title: 'too_short', projectLabel: 'required' },
+        },
+        { status: 400 },
+      ),
+    );
+    await expect(
+      createTask(
+        'placement',
+        {
+          id: 'id',
+          title: 'ab',
+          projectLabel: '',
+          description: null,
+          activityKind: 'other',
+          startTimer: false,
+          entryId: null,
+        },
+        new AbortController().signal,
+      ),
+    ).rejects.toMatchObject({
+      name: 'FormValidationError',
+      fields: {
+        title: 'La actividad debe tener mínimo 3 caracteres.',
+        projectLabel: 'El proyecto es obligatorio.',
+      },
+    });
   });
   it('requests only own placements for the personal workspace and preserves same-origin cookies', async () => {
     fetcher.mockResolvedValueOnce(

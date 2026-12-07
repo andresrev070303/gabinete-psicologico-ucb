@@ -1,4 +1,6 @@
 import { apiRequest } from './api-client';
+import { readFormValidation } from './form-validation';
+import type { ValidationMessages } from './form-validation';
 export const isRecord = (value: unknown): value is Record<string, unknown> =>
   !!value && typeof value === 'object' && !Array.isArray(value);
 export const isNullableText = (value: unknown) =>
@@ -11,6 +13,7 @@ export async function requestJson<T>(
     method?: string;
     input?: unknown;
     messages?: Readonly<Record<string, string>>;
+    validation?: ValidationMessages;
   } = {},
 ): Promise<T> {
   const response = await apiRequest(
@@ -27,6 +30,9 @@ export async function requestJson<T>(
   if (!response.ok) {
     if (response.status === 401)
       throw new Error('Tu sesión venció. Ingresa nuevamente para continuar.');
+    const validation =
+      options.validation && readFormValidation(body, options.validation);
+    if (validation) throw validation;
     const code =
       isRecord(body) && typeof body.code === 'string' ? body.code : '';
     throw new Error(

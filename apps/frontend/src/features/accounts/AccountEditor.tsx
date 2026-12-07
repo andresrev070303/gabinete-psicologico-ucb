@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+﻿import { useEffect, useId, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import type { AccountSummary, DirectorInvitation } from './accounts.types';
 import type { AuthenticatedIdentity } from '../auth/auth.types';
@@ -12,15 +12,31 @@ import {
 import { OperationalRoleFields } from './OperationalRoleFields';
 import { selectedRoles } from './operational-roles';
 import { getUserError } from '../../lib/presentation';
+import { FormField } from '../../components/FormField';
 import { FieldError } from '../../components/FieldError';
+import { Icon } from '../../components/Icon';
 import { RequiredMark } from '../../components/RequiredMark';
 import {
   getNameError,
+  getContactPhoneError,
+  normalizeContactPhone,
   hasFieldErrors,
   IdentityValidationError,
   normalizeName,
+  getDisableReasonError,
+  normalizeDisableReason,
+  getAccountConfirmationError,
 } from '../../lib/identity-validation';
+import type { FieldErrors } from '../../lib/identity-validation';
 import { useFieldErrors } from '../../lib/useFieldErrors';
+
+type AccountAction = 'save' | 'disable' | 'reinvite' | 'reset';
+const actionFailures: Record<AccountAction, string> = {
+  save: 'No se pudieron guardar los cambios.',
+  disable: 'No se pudo desactivar la cuenta.',
+  reinvite: 'No se pudo crear la nueva invitación.',
+  reset: 'No se pudo emitir el enlace de recuperación.',
+};
 
 export function AccountEditor({
   account,
@@ -36,258 +52,434 @@ export function AccountEditor({
   onClose: () => void;
 }) {
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [action, setAction] = useState<AccountAction | null>(null);
+  const [feedback, setFeedback] = useState<{
+    message: string;
+    error: boolean;
+  } | null>(null);
   const { fieldErrors, setFieldErrors, clearFieldError } = useFieldErrors();
   const active = useRef<AbortController | null>(null);
-  useEffect(() => () => active.current?.abort(), []);
+  const dialog = useRef<HTMLDialogElement>(null);
+  const headingId = useId();
+  useEffect(() => {
+    const element = dialog.current;
+    const trigger = document.activeElement;
+    element?.showModal();
+    element?.querySelector<HTMLInputElement>('input:not(:disabled)')?.focus();
+    return () => {
+      active.current?.abort();
+      if (element?.open) element.close();
+      if (trigger instanceof HTMLElement && trigger.isConnected)
+        trigger.focus();
+    };
+  }, []);
   const permitted = (permission: string) =>
     identity.permissions.includes(permission);
+  const operational = account.managementKind === 'operational';
+  const canEditProfile =
+    operational && permitted('accounts.update_operational');
+  const canEditRoles =
+    operational &&
+    ['active', 'invited'].includes(account.status) &&
+    permitted('roles.assign_operational') &&
+    permitted('roles.revoke_operational');
+  function profileInput(data: FormData) {
+    return {
+      givenNames: normalizeName(String(data.get('givenNames') ?? '')),
+      familyNames: normalizeName(String(data.get('familyNames') ?? '')),
+      contactPhone: normalizeContactPhone(
+        String(data.get('contactPhone') ?? ''),
+      ),
+    };
+  }
+  function rolesChanged(data: FormData) {
+    const roles = selectedRoles(data);
+    return (
+      roles.length !== account.roles.length ||
+      roles.some((role) => !account.roles.includes(role))
+    );
+  }
+  function errorsFor(target: AccountAction): FieldErrors {
+    return action === target ? fieldErrors : {};
+  }
+  function feedbackFor(target: AccountAction) {
+    return (
+      action === target &&
+      feedback && (
+        <p
+          className="account-action-feedback"
+          role={feedback.error ? 'alert' : 'status'}
+        >
+          {feedback.message}
+        </p>
+      )
+    );
+  }
   async function submit(
     event: FormEvent<HTMLFormElement>,
+    target: AccountAction,
     work: (
       data: FormData,
       signal: AbortSignal,
     ) => Promise<void | DirectorInvitation>,
   ) {
     event.preventDefault();
+    if (active.current) return;
     const data = new FormData(event.currentTarget);
-    setError(null);
-    if (data.has('givenNames') && data.has('familyNames')) {
-      const errors = {
-        givenNames: getNameError(String(data.get('givenNames') ?? '')),
-        familyNames: getNameError(
+    const errors: FieldErrors = {};
+    if (target === 'save') {
+      if (canEditProfile) {
+        errors.givenNames = getNameError(String(data.get('givenNames') ?? ''));
+        errors.familyNames = getNameError(
           String(data.get('familyNames') ?? ''),
           'familyNames',
-        ),
-      };
-      setFieldErrors(errors);
-      if (hasFieldErrors(errors)) return;
+        );
+        errors.contactPhone = getContactPhoneError(
+          String(data.get('contactPhone') ?? ''),
+        );
+      }
+      if (canEditRoles && !data.has('roleCodes'))
+        errors.roleCodes = 'Selecciona un rol operativo o «Sin rol operativo».';
+    } else if (target === 'disable') {
+      errors.reason = getDisableReasonError(String(data.get('reason') ?? ''));
+      errors.confirmed = getAccountConfirmationError(
+        data.has('confirmed'),
+        'disable',
+      );
+    } else if (target === 'reset') {
+      errors.confirmed = getAccountConfirmationError(
+        data.has('confirmed'),
+        'reset',
+      );
+    } else if (operational && selectedRoles(data).length !== 1) {
+      errors.roleCodes =
+        'Selecciona un rol operativo para la nueva invitación.';
+    }
+    setAction(target);
+    setFeedback(null);
+    setFieldErrors(errors);
+    if (hasFieldErrors(errors)) return;
+    if (target === 'save') {
+      const input = profileInput(data);
+      const profileChanged =
+        canEditProfile &&
+        (input.givenNames !== normalizeName(account.givenNames) ||
+          input.familyNames !== normalizeName(account.familyNames) ||
+          input.contactPhone !==
+            normalizeContactPhone(account.contactPhone ?? ''));
+      if (!profileChanged && !(canEditRoles && rolesChanged(data))) {
+        setFeedback({ message: 'No hay cambios para guardar.', error: false });
+        return;
+      }
     }
     const controller = new AbortController();
     active.current = controller;
     setBusy(true);
-    setError(null);
     try {
       const result = await work(data, controller.signal);
       if (!controller.signal.aborted) {
         if (result) onLink(result);
         await onChanged();
-        onClose();
+        if (!controller.signal.aborted) onClose();
       }
     } catch (failure) {
       if (!controller.signal.aborted) {
         if (failure instanceof IdentityValidationError)
           setFieldErrors(failure.fields);
-        else setError(getUserError(failure));
+        else
+          setFeedback({
+            message: `${actionFailures[target]} ${getUserError(failure)}`,
+            error: true,
+          });
       }
     } finally {
-      if (!controller.signal.aborted) setBusy(false);
+      if (!controller.signal.aborted) {
+        setBusy(false);
+        active.current = null;
+      }
     }
   }
-  const operational = account.managementKind === 'operational';
+  const saveErrors = errorsFor('save');
+  const disableErrors = errorsFor('disable');
+  const resetErrors = errorsFor('reset');
   return (
-    <section aria-label={`Gestionar ${account.email}`} aria-busy={busy}>
-      <h3>Gestionar {account.email}</h3>
-      {error && <p role="alert">{error}</p>}
-      {operational && permitted('accounts.update_operational') && (
-        <form
-          aria-label="Editar datos de la cuenta"
-          noValidate
-          onSubmit={(event) => {
-            void submit(event, (data, signal) =>
-              updateAccount(
-                account.accountId,
-                {
-                  givenNames: normalizeName(
-                    String(data.get('givenNames') ?? ''),
-                  ),
-                  familyNames: normalizeName(
-                    String(data.get('familyNames') ?? ''),
-                  ),
-                  contactPhone:
-                    String(data.get('contactPhone') ?? '').trim() || null,
-                },
-                signal,
-              ),
-            );
-          }}
+    <dialog
+      ref={dialog}
+      className="account-management-dialog"
+      aria-labelledby={headingId}
+      aria-describedby={`${headingId}-email`}
+      aria-busy={busy}
+      onCancel={(event) => {
+        event.preventDefault();
+        if (!busy) onClose();
+      }}
+    >
+      <header>
+        <div>
+          <h2 id={headingId}>Gestionar cuenta</h2>
+          <p id={`${headingId}-email`}>{account.email}</p>
+        </div>
+        <button
+          type="button"
+          className="icon-button"
+          aria-label="Cerrar gestión de cuenta"
+          disabled={busy}
+          onClick={onClose}
         >
-          <label>
-            <span>
-              Nombres
-              <RequiredMark />
-            </span>
-            <input
-              name="givenNames"
-              defaultValue={account.givenNames}
-              required
-              disabled={busy}
-              aria-invalid={!!fieldErrors.givenNames}
-              aria-describedby={
-                fieldErrors.givenNames ? 'edit-given-names-error' : undefined
-              }
-              onChange={() => clearFieldError('givenNames')}
-            />
-          </label>
-          <FieldError
-            id="edit-given-names-error"
-            message={fieldErrors.givenNames}
-          />
-          <label>
-            <span>
-              Apellidos
-              <RequiredMark />
-            </span>
-            <input
-              name="familyNames"
-              defaultValue={account.familyNames}
-              required
-              disabled={busy}
-              aria-invalid={!!fieldErrors.familyNames}
-              aria-describedby={
-                fieldErrors.familyNames ? 'edit-family-names-error' : undefined
-              }
-              onChange={() => clearFieldError('familyNames')}
-            />
-          </label>
-          <FieldError
-            id="edit-family-names-error"
-            message={fieldErrors.familyNames}
-          />
-          <label>
-            Teléfono de contacto
-            <input
-              name="contactPhone"
-              type="tel"
-              defaultValue={account.contactPhone ?? ''}
-              maxLength={50}
-              disabled={busy}
-            />
-          </label>
-          <button disabled={busy}>Guardar datos</button>
-        </form>
-      )}
-      {operational &&
-        account.status !== 'disabled' &&
-        permitted('roles.assign_operational') &&
-        permitted('roles.revoke_operational') && (
+          <Icon name="close" />
+        </button>
+      </header>
+      <div
+        className="account-management-body"
+        onChange={() => setFeedback(null)}
+      >
+        {(canEditProfile || canEditRoles) && (
           <form
-            aria-label="Cambiar rol operativo"
+            className="account-management-profile"
+            aria-label="Editar datos de la cuenta"
+            noValidate
             onSubmit={(event) => {
-              void submit(event, (data, signal) =>
-                changeRoles(account.accountId, selectedRoles(data), signal),
+              void submit(event, 'save', (data, signal) =>
+                canEditProfile
+                  ? updateAccount(
+                      account.accountId,
+                      {
+                        ...profileInput(data),
+                        ...(canEditRoles && rolesChanged(data)
+                          ? { roleCodes: selectedRoles(data) }
+                          : {}),
+                      },
+                      signal,
+                    )
+                  : changeRoles(account.accountId, selectedRoles(data), signal),
               );
             }}
           >
-            <OperationalRoleFields
-              roles={account.roles}
-              disabled={busy}
-              allowUnassigned
-            />
-            <p>
-              Cambiar el rol cierra las sesiones de esta cuenta. Selecciona «Sin
-              rol operativo» para retirar su acceso operativo.
-            </p>
-            <button disabled={busy}>Guardar rol</button>
-          </form>
-        )}
-      {account.status !== 'disabled' &&
-        permitted(
-          operational ? 'accounts.disable_operational' : 'director.disable',
-        ) && (
-          <form
-            aria-label="Desactivar cuenta"
-            onSubmit={(event) => {
-              void submit(event, (data, signal) =>
-                disableAccount(
-                  account.accountId,
-                  String(data.get('reason')),
-                  signal,
-                ),
-              );
-            }}
-          >
-            <label>
-              <span>
-                Motivo de desactivación
-                <RequiredMark />
-              </span>
-              <input
-                name="reason"
-                minLength={5}
-                maxLength={240}
-                required
-                disabled={busy}
-              />
-            </label>
-            <label>
-              <input type="checkbox" required disabled={busy} />
-              <span>
-                Confirmo la desactivación de esta cuenta y la revocación de sus
-                accesos.
-                <RequiredMark />
-              </span>
-            </label>
-            <button disabled={busy}>Desactivar cuenta</button>
-          </form>
-        )}
-      {account.status !== 'active' &&
-        permitted(
-          operational ? 'accounts.reinvite_operational' : 'director.reinvite',
-        ) && (
-          <form
-            aria-label="Volver a invitar"
-            onSubmit={(event) => {
-              void submit(event, (data, signal) =>
-                reinviteAccount(
-                  account.accountId,
-                  operational ? selectedRoles(data) : [],
-                  signal,
-                ),
-              );
-            }}
-          >
-            {operational && (
-              <OperationalRoleFields
-                roles={account.roles.length ? account.roles : ['psychologist']}
-                disabled={busy}
-              />
+            {canEditProfile && (
+              <>
+                <h3>Datos personales</h3>
+                <FormField
+                  label="Nombres"
+                  required
+                  error={saveErrors.givenNames}
+                >
+                  {(props) => (
+                    <input
+                      {...props}
+                      name="givenNames"
+                      defaultValue={account.givenNames}
+                      disabled={busy}
+                      onChange={() => clearFieldError('givenNames')}
+                    />
+                  )}
+                </FormField>
+                <FormField
+                  label="Apellidos"
+                  required
+                  error={saveErrors.familyNames}
+                >
+                  {(props) => (
+                    <input
+                      {...props}
+                      name="familyNames"
+                      defaultValue={account.familyNames}
+                      disabled={busy}
+                      onChange={() => clearFieldError('familyNames')}
+                    />
+                  )}
+                </FormField>
+                <div className="account-management-phone">
+                  <FormField
+                    label="Teléfono de contacto"
+                    error={saveErrors.contactPhone}
+                  >
+                    {(props) => (
+                      <input
+                        {...props}
+                        name="contactPhone"
+                        type="tel"
+                        defaultValue={account.contactPhone ?? ''}
+                        maxLength={50}
+                        disabled={busy}
+                        autoComplete="tel"
+                        onChange={() => clearFieldError('contactPhone')}
+                      />
+                    )}
+                  </FormField>
+                </div>
+              </>
             )}
-            <p>
-              El nuevo enlace reemplaza las invitaciones anteriores. Los accesos
-              revocados no se restablecen automáticamente.
-            </p>
-            <button disabled={busy}>Crear nueva invitación</button>
+            {canEditRoles && (
+              <>
+                <OperationalRoleFields
+                  roles={account.roles}
+                  disabled={busy}
+                  allowUnassigned
+                  error={saveErrors.roleCodes}
+                  onChange={() => clearFieldError('roleCodes')}
+                />
+                <p>
+                  Si cambias el rol, se cerrarán las sesiones de esta cuenta.
+                  Selecciona «Sin rol operativo» para retirar su acceso
+                  operativo.
+                </p>
+              </>
+            )}
+            {feedbackFor('save')}
+            <div className="account-management-actions">
+              <button disabled={busy}>
+                {busy && action === 'save' ? 'Guardando…' : 'Guardar cambios'}
+              </button>
+            </div>
           </form>
         )}
-      {account.status === 'active' &&
-        permitted(
-          operational
-            ? 'credentials.issue_operational_reset'
-            : 'credentials.issue_director_reset',
-        ) && (
-          <form
-            aria-label="Emitir recuperación de contraseña"
-            onSubmit={(event) => {
-              void submit(event, (_data, signal) =>
-                issuePasswordReset(account.accountId, signal),
-              );
-            }}
-          >
-            <label>
-              <input type="checkbox" required disabled={busy} />
-              <span>
-                Confirmo la emisión de un enlace privado de recuperación. Las
-                sesiones se cerrarán al restablecer la contraseña.
-                <RequiredMark />
-              </span>
-            </label>
-            <button disabled={busy}>Emitir enlace de recuperación</button>
-          </form>
-        )}
-      <button type="button" onClick={onClose} disabled={busy}>
-        Cerrar edición de cuenta
-      </button>
-    </section>
+        {account.status !== 'disabled' &&
+          permitted(
+            operational ? 'accounts.disable_operational' : 'director.disable',
+          ) && (
+            <form
+              aria-label="Desactivar cuenta"
+              noValidate
+              onSubmit={(event) => {
+                void submit(event, 'disable', (data, signal) =>
+                  disableAccount(
+                    account.accountId,
+                    normalizeDisableReason(String(data.get('reason') ?? '')),
+                    signal,
+                  ),
+                );
+              }}
+            >
+              <h3>Desactivar cuenta</h3>
+              <FormField
+                label="Motivo de desactivación"
+                required
+                error={disableErrors.reason}
+              >
+                {(props) => (
+                  <input
+                    {...props}
+                    name="reason"
+                    maxLength={240}
+                    disabled={busy}
+                    onChange={() => clearFieldError('reason')}
+                  />
+                )}
+              </FormField>
+              <label>
+                <input
+                  name="confirmed"
+                  type="checkbox"
+                  required
+                  disabled={busy}
+                  aria-invalid={!!disableErrors.confirmed}
+                  aria-describedby={
+                    disableErrors.confirmed
+                      ? `${headingId}-disable-confirmation-error`
+                      : undefined
+                  }
+                  onChange={() => clearFieldError('confirmed')}
+                />
+                <span>
+                  Confirmo la desactivación de esta cuenta y la revocación de
+                  sus accesos.
+                  <RequiredMark />
+                </span>
+              </label>
+              <FieldError
+                id={`${headingId}-disable-confirmation-error`}
+                message={disableErrors.confirmed}
+              />
+              {feedbackFor('disable')}
+              <button disabled={busy}>Desactivar cuenta</button>
+            </form>
+          )}
+        {account.status !== 'active' &&
+          permitted(
+            operational ? 'accounts.reinvite_operational' : 'director.reinvite',
+          ) && (
+            <form
+              aria-label="Volver a invitar"
+              noValidate
+              onSubmit={(event) => {
+                void submit(event, 'reinvite', (data, signal) =>
+                  reinviteAccount(
+                    account.accountId,
+                    operational ? selectedRoles(data) : [],
+                    signal,
+                  ),
+                );
+              }}
+            >
+              <h3>Nueva invitación</h3>
+              {operational && (
+                <OperationalRoleFields
+                  roles={
+                    account.roles.length ? account.roles : ['psychologist']
+                  }
+                  disabled={busy}
+                  error={errorsFor('reinvite').roleCodes}
+                  onChange={() => clearFieldError('roleCodes')}
+                />
+              )}
+              <p>
+                El nuevo enlace reemplaza las invitaciones anteriores. Los
+                accesos revocados no se restablecen automáticamente.
+              </p>
+              {feedbackFor('reinvite')}
+              <button disabled={busy}>Crear nueva invitación</button>
+            </form>
+          )}
+        {account.status === 'active' &&
+          permitted(
+            operational
+              ? 'credentials.issue_operational_reset'
+              : 'credentials.issue_director_reset',
+          ) && (
+            <form
+              aria-label="Emitir recuperación de contraseña"
+              noValidate
+              onSubmit={(event) => {
+                void submit(event, 'reset', (_data, signal) =>
+                  issuePasswordReset(account.accountId, signal),
+                );
+              }}
+            >
+              <h3>Recuperación de contraseña</h3>
+              <label>
+                <input
+                  name="confirmed"
+                  type="checkbox"
+                  required
+                  disabled={busy}
+                  aria-invalid={!!resetErrors.confirmed}
+                  aria-describedby={
+                    resetErrors.confirmed
+                      ? `${headingId}-reset-confirmation-error`
+                      : undefined
+                  }
+                  onChange={() => clearFieldError('confirmed')}
+                />
+                <span>
+                  Confirmo la emisión de un enlace privado de recuperación. Las
+                  sesiones se cerrarán al restablecer la contraseña.
+                  <RequiredMark />
+                </span>
+              </label>
+              <FieldError
+                id={`${headingId}-reset-confirmation-error`}
+                message={resetErrors.confirmed}
+              />
+              {feedbackFor('reset')}
+              <button disabled={busy}>Emitir enlace de recuperación</button>
+            </form>
+          )}
+      </div>
+      <footer>
+        <button type="button" onClick={onClose} disabled={busy}>
+          Cerrar edición de cuenta
+        </button>
+      </footer>
+    </dialog>
   );
 }

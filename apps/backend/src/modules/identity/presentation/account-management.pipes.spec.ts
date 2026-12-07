@@ -3,6 +3,12 @@ import {
   ActivateAccountPipe,
   InviteDirectorPipe,
 } from './account-management.pipes.js';
+import {
+  ContactPhonePipe,
+  InviteOperationalPipe,
+  UpdateAccountPipe,
+} from './account-lifecycle.pipes.js';
+import { BadRequestException } from '@nestjs/common';
 
 describe('Account input validation', () => {
   const invite = new InviteDirectorPipe();
@@ -21,6 +27,66 @@ describe('Account input validation', () => {
       email: 'admin@example.test',
     });
   });
+  it('accepts invitations with an optional phone and normalizes it for either account type', () => {
+    for (const contactPhone of [null, '', '   ']) {
+      expect(
+        invite.transform({ ...candidate, contactPhone }).contactPhone,
+      ).toBeNull();
+    }
+    expect(
+      invite.transform({ ...candidate, contactPhone: ' +591  70000000 ' })
+        .contactPhone,
+    ).toBe('+591 70000000');
+    const operational = new InviteOperationalPipe();
+    expect(
+      operational.transform({
+        ...candidate,
+        roleCodes: ['assistant'],
+        contactPhone: ' +591  70000000 ',
+      }).contactPhone,
+    ).toBe('+591 70000000');
+    expect(
+      operational.transform({ ...candidate, roleCodes: ['assistant'] }),
+    ).not.toHaveProperty('contactPhone');
+  });
+  it.each([
+    ['700ABC', 'invalid_contact_phone'],
+    ['7'.repeat(51), 'contact_phone_too_long'],
+    [12345678, 'invalid_contact_phone'],
+  ])(
+    'reports a structured phone error across invitations and profile updates',
+    (contactPhone, code) => {
+      for (const pipe of [
+        invite,
+        new InviteOperationalPipe(),
+        new UpdateAccountPipe(),
+        new ContactPhonePipe(),
+      ]) {
+        const input =
+          pipe instanceof ContactPhonePipe
+            ? { contactPhone }
+            : pipe instanceof UpdateAccountPipe
+              ? { givenNames: 'Ana', familyNames: 'Pérez', contactPhone }
+              : {
+                  ...candidate,
+                  ...(pipe instanceof InviteOperationalPipe
+                    ? { roleCodes: ['assistant'] }
+                    : {}),
+                  contactPhone,
+                };
+        try {
+          pipe.transform(input);
+          expect.fail('Expected an invalid phone to be rejected.');
+        } catch (failure) {
+          expect(failure).toBeInstanceOf(BadRequestException);
+          expect((failure as BadRequestException).getResponse()).toMatchObject({
+            code: 'validation_failed',
+            fieldErrors: { contactPhone: code },
+          });
+        }
+      }
+    },
+  );
   it.each([
     null,
     [],

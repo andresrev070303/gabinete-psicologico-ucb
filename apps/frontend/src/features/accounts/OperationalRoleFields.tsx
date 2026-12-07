@@ -30,7 +30,7 @@ export function OperationalRoleFields({
         <RequiredMark />
       </legend>
       {operationalRoles.map((role) => (
-        <label key={role}>
+        <label className="operational-role-choice" key={role}>
           <input
             type="radio"
             name="roleCodes"
@@ -38,11 +38,11 @@ export function OperationalRoleFields({
             defaultChecked={selectedRole === role}
             required
           />
-          {getRoleLabel(role)}
+          <span>{getRoleLabel(role)}</span>
         </label>
       ))}
       {allowUnassigned && (
-        <label>
+        <label className="operational-role-choice">
           <input
             type="radio"
             name="roleCodes"
@@ -50,7 +50,7 @@ export function OperationalRoleFields({
             defaultChecked={roles.length === 0}
             required
           />
-          Sin rol operativo
+          <span>Sin rol operativo</span>
         </label>
       )}
       {roles.length > 1 && (

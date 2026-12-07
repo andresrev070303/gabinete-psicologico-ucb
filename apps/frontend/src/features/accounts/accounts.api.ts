@@ -62,7 +62,7 @@ export async function check(response: Response): Promise<void> {
     });
   const messages: Record<string, string> = {
     reauthentication_required:
-      'Para cambiar accesos, cierra sesión e ingresa nuevamente.',
+      'Por seguridad, esta acción requiere que hayas iniciado sesión recientemente. Cierra sesión e ingresa nuevamente; luego vuelve a intentarlo.',
     email_conflict: 'Ya existe una cuenta con este correo electrónico.',
     invalid_candidate:
       'Selecciona un candidato a Director con la cuenta activada.',

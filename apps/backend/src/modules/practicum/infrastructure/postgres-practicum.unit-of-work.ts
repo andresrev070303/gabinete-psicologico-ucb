@@ -59,7 +59,10 @@ export class PostgresPracticumUnitOfWork implements PracticumUnitOfWork {
       .execute(sql`SELECT a.id FROM iam.account a JOIN core.person person ON person.id=a.person_id
       WHERE a.id=${id}::uuid AND a.account_status='active' AND person.active AND EXISTS(SELECT 1 FROM iam.account_role ar JOIN iam.role r ON r.id=ar.role_id
         WHERE ar.account_id=a.id AND ar.revoked_at IS NULL AND r.active AND r.code IN ('assistant','degree_student'))`);
-    if (!result.rows.length) throw new PracticumError('invalid_input');
+    if (!result.rows.length)
+      throw new PracticumError('invalid_input', {
+        studentAccountId: 'invalid_choice',
+      });
   }
   async ensurePlacement(studentAccountId: string): Promise<Placement> {
     await this.tx

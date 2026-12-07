@@ -131,11 +131,16 @@ export class PostgresInstitutionalUnitOfWork implements InstitutionalUnitOfWork 
       )}) AND a.account_status='active' AND p.active AND EXISTS(SELECT 1 FROM iam.account_role ar JOIN iam.role r ON r.id=ar.role_id WHERE ar.account_id=a.id AND ar.revoked_at IS NULL AND r.active AND r.code IN ('director','psychologist','assistant','degree_student'))`)
     ).rows;
     if (
-      eligible.length !== ids.length ||
       !eligible.find((person) => person.id === input.responsibleAccountId)
         ?.responsible
     )
-      throw new InstitutionalError('invalid_reference');
+      throw new InstitutionalError('invalid_reference', {
+        responsibleAccountId: 'invalid_reference',
+      });
+    if (eligible.length !== ids.length)
+      throw new InstitutionalError('invalid_reference', {
+        memberAccountIds: 'invalid_reference',
+      });
     if (
       input.institutionId &&
       !(
@@ -144,7 +149,9 @@ export class PostgresInstitutionalUnitOfWork implements InstitutionalUnitOfWork 
         )
       ).rows.length
     )
-      throw new InstitutionalError('invalid_reference');
+      throw new InstitutionalError('invalid_reference', {
+        institutionId: 'invalid_reference',
+      });
     if (
       input.projectId &&
       !(
@@ -153,7 +160,9 @@ export class PostgresInstitutionalUnitOfWork implements InstitutionalUnitOfWork 
         )
       ).rows.length
     )
-      throw new InstitutionalError('invalid_reference');
+      throw new InstitutionalError('invalid_reference', {
+        projectId: 'invalid_reference',
+      });
     if (input.agreementId) {
       const agreement = (
         await this.tx.execute<{ institutionId: string }>(
@@ -164,7 +173,9 @@ export class PostgresInstitutionalUnitOfWork implements InstitutionalUnitOfWork 
         !agreement ||
         (input.institutionId && input.institutionId !== agreement.institutionId)
       )
-        throw new InstitutionalError('invalid_reference');
+        throw new InstitutionalError('invalid_reference', {
+          agreementId: 'invalid_reference',
+        });
     }
   }
   private values(input: RecordDraft): Readonly<Record<string, SQL>> {

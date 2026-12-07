@@ -52,6 +52,7 @@ export function useAsyncMutation() {
   async function run<T>(
     work: (signal: AbortSignal) => Promise<T>,
     onSaved: (value: T) => void | Promise<void>,
+    onFailure?: (failure: unknown) => boolean,
   ): Promise<boolean> {
     if (active.current) return false;
     const controller = new AbortController();
@@ -64,7 +65,8 @@ export function useAsyncMutation() {
       await onSaved(result);
       return true;
     } catch (failure) {
-      if (!controller.signal.aborted) setError(getUserError(failure));
+      if (!controller.signal.aborted && !onFailure?.(failure))
+        setError(getUserError(failure));
       return false;
     } finally {
       if (!controller.signal.aborted) {

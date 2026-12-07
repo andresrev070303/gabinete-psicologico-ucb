@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+﻿import { randomUUID } from 'node:crypto';
 import request from 'supertest';
 import { afterAll, beforeAll, beforeEach, expect, test } from 'vitest';
 import {
@@ -22,7 +22,7 @@ function call(method, path, body, credential = directorCookie, instance = app) {
   if (credential) req.set('Cookie', credential);
   return req.send(body);
 }
-async function invite(roleCodes = ['psychologist']) {
+async function invite(roleCodes = ['psychologist'], contactPhone) {
   return (
     await call('post', '/accounts/operational-invitations', {
       identityDocNumber: String(nextDocument++),
@@ -30,6 +30,7 @@ async function invite(roleCodes = ['psychologist']) {
       familyNames: 'User',
       email: `person-${randomUUID()}@example.test`,
       roleCodes,
+      ...(contactPhone === undefined ? {} : { contactPhone }),
     }).expect(201)
   ).body;
 }
@@ -80,7 +81,13 @@ beforeEach(async () => {
   directorCookie = cookie(await signIn(candidate.account.email).expect(200));
 });
 test('invites a psychologist with hashed one-use activation and attributes the grant to the director session', async () => {
-  const invitation = await invite();
+  const invitation = await invite(['psychologist'], ' +591  70000000 ');
+  expect(invitation.account.contactPhone).toBe('+591 70000000');
+  const person = await fixture.owner.query(
+    'SELECT p.contact_phone FROM core.person p JOIN iam.account a ON a.person_id=p.id WHERE a.id=$1',
+    [invitation.account.accountId],
+  );
+  expect(person.rows[0].contact_phone).toBe('+591 70000000');
   expect(invitation.account.status).toBe('invited');
   expect(invitation.account.roles).toEqual(['psychologist']);
   expect(invitation.delivery).toBe('manual');
@@ -104,8 +111,35 @@ test('invites a psychologist with hashed one-use activation and attributes the g
   expect(event.request_id).toBeTruthy();
   await activate(invitation);
   const signed = await signIn(invitation.account.email).expect(200);
+  const contact = await call(
+    'get',
+    '/auth/contact',
+    undefined,
+    cookie(signed),
+  ).expect(200);
+  expect(contact.body.contactPhone).toBe('+591 70000000');
   expect(signed.body.identity.roles).toEqual(['psychologist']);
   await call('get', '/accounts', undefined, cookie(signed)).expect(403);
+});
+test('rejects an invalid invitation phone without creating a person or account', async () => {
+  const before = await fixture.owner.query(
+    'SELECT (SELECT count(*) FROM core.person) AS persons,(SELECT count(*) FROM iam.account) AS accounts',
+  );
+  const response = await call('post', '/accounts/operational-invitations', {
+    givenNames: 'Ana',
+    familyNames: 'Pérez',
+    email: `phone-${randomUUID()}@example.test`,
+    identityDocNumber: String(nextDocument++),
+    roleCodes: ['assistant'],
+    contactPhone: 'llamar 70000000',
+  }).expect(400);
+  expect(response.body.fieldErrors).toEqual({
+    contactPhone: 'invalid_contact_phone',
+  });
+  const after = await fixture.owner.query(
+    'SELECT (SELECT count(*) FROM core.person) AS persons,(SELECT count(*) FROM iam.account) AS accounts',
+  );
+  expect(after.rows).toEqual(before.rows);
 });
 test.each(['assistant', 'degree_student'])(
   'activates the predefined %s role without administrative rights',
@@ -293,6 +327,142 @@ test('atomically replaces the operational role, revokes both sessions and retain
     ).rows[0].count,
   ).toBe('1');
 });
+test('saves profile and role together and revokes sessions only for a role change', async () => {
+  const invited = await activeAccount();
+  const id = invited.account.accountId;
+  const signed = cookie(await signIn(invited.account.email).expect(200));
+  await call('patch', `/accounts/${id}/profile`, {
+    givenNames: 'Ana',
+    familyNames: 'Pérez',
+    contactPhone: '70000000',
+    roleCodes: ['assistant'],
+  }).expect(204);
+  await call('get', '/auth/me', undefined, signed).expect(401);
+  const next = await signIn(invited.account.email).expect(200);
+  expect(next.body.identity).toMatchObject({
+    givenNames: 'Ana',
+    familyNames: 'Pérez',
+    roles: ['assistant'],
+  });
+  const saved = await call(
+    'get',
+    '/auth/contact',
+    undefined,
+    cookie(next),
+  ).expect(200);
+  expect(saved.body.contactPhone).toBe('70000000');
+  const audit = await fixture.owner.query(
+    "SELECT action FROM audit.identity_event WHERE target_account_id=$1 AND action IN ('profile_updated','roles_changed') ORDER BY action",
+    [id],
+  );
+  expect(audit.rows).toEqual([
+    { action: 'profile_updated' },
+    { action: 'roles_changed' },
+  ]);
+});
+test('skips unchanged profile and role writes and retains sessions when only personal data changes', async () => {
+  const invited = await activeAccount();
+  const id = invited.account.accountId;
+  const signed = cookie(await signIn(invited.account.email).expect(200));
+  const input = {
+    givenNames: invited.account.givenNames,
+    familyNames: invited.account.familyNames,
+    contactPhone: null,
+    roleCodes: ['psychologist'],
+  };
+  const before = await fixture.owner.query(
+    'SELECT count(*) FROM audit.identity_event WHERE target_account_id=$1',
+    [id],
+  );
+  await call('patch', `/accounts/${id}/profile`, input).expect(204);
+  const after = await fixture.owner.query(
+    'SELECT count(*) FROM audit.identity_event WHERE target_account_id=$1',
+    [id],
+  );
+  expect(after.rows).toEqual(before.rows);
+  await call('patch', `/accounts/${id}/profile`, {
+    ...input,
+    givenNames: 'Corrected',
+  }).expect(204);
+  await call('get', '/auth/me', undefined, signed).expect(200);
+  const audit = await fixture.owner.query(
+    "SELECT action FROM audit.identity_event WHERE target_account_id=$1 AND action IN ('profile_updated','roles_changed')",
+    [id],
+  );
+  expect(audit.rows).toEqual([{ action: 'profile_updated' }]);
+});
+test('rolls back the profile, role and session revocation if the combined save fails', async () => {
+  const invited = await activeAccount();
+  const id = invited.account.accountId;
+  const signed = cookie(await signIn(invited.account.email).expect(200));
+  await fixture.owner.query(
+    "CREATE FUNCTION audit.test_profile_failure() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'fixture failure'; END $$; CREATE TRIGGER test_profile_failure BEFORE INSERT ON audit.identity_event FOR EACH ROW WHEN (NEW.action='profile_updated') EXECUTE FUNCTION audit.test_profile_failure()",
+  );
+  try {
+    await call('patch', `/accounts/${id}/profile`, {
+      givenNames: 'Changed',
+      familyNames: 'User',
+      contactPhone: '70000000',
+      roleCodes: ['assistant'],
+    }).expect(503);
+  } finally {
+    await fixture.owner.query(
+      'DROP TRIGGER test_profile_failure ON audit.identity_event; DROP FUNCTION audit.test_profile_failure()',
+    );
+  }
+  const current = await call('get', '/auth/me', undefined, signed).expect(200);
+  expect(current.body.identity).toMatchObject({
+    givenNames: invited.account.givenNames,
+    familyNames: invited.account.familyNames,
+    roles: ['psychologist'],
+  });
+  const contact = await call('get', '/auth/contact', undefined, signed).expect(
+    200,
+  );
+  expect(contact.body.contactPhone).toBeNull();
+  const audit = await fixture.owner.query(
+    "SELECT action FROM audit.identity_event WHERE target_account_id=$1 AND action IN ('profile_updated','roles_changed')",
+    [id],
+  );
+  expect(audit.rows).toEqual([]);
+});
+test('requires confirmations and a valid disable reason without changing the account or issuing links', async () => {
+  const invited = await activeAccount();
+  const id = invited.account.accountId;
+  const signed = cookie(await signIn(invited.account.email).expect(200));
+  for (const confirmed of [undefined, false, 'true']) {
+    const reset = await call(
+      'post',
+      `/accounts/${id}/password-reset-invitations`,
+      { confirmed },
+    ).expect(400);
+    expect(reset.body.fieldErrors).toEqual({
+      confirmed: 'reset_confirmation_required',
+    });
+    const disable = await call('post', `/accounts/${id}/disable`, {
+      reason: 'Fin de prácticas',
+      confirmed,
+    }).expect(400);
+    expect(disable.body.fieldErrors).toEqual({
+      confirmed: 'disable_confirmation_required',
+    });
+  }
+  const missingReason = await call('post', `/accounts/${id}/disable`, {
+    confirmed: true,
+  }).expect(400);
+  expect(missingReason.body.fieldErrors).toEqual({ reason: 'required' });
+  const shortReason = await call('post', `/accounts/${id}/disable`, {
+    reason: 'abc',
+    confirmed: true,
+  }).expect(400);
+  expect(shortReason.body.fieldErrors).toEqual({ reason: 'reason_too_short' });
+  await call('get', '/auth/me', undefined, signed).expect(200);
+  const tokens = await fixture.owner.query(
+    "SELECT count(*) FROM iam.account_action_token WHERE account_id=$1 AND purpose='password_reset'",
+    [id],
+  );
+  expect(tokens.rows[0].count).toBe('0');
+});
 test('rejects multiple roles without changing the current role or closing the session', async () => {
   const account = await activeAccount();
   const signed = cookie(await signIn(account.account.email).expect(200));
@@ -327,12 +497,13 @@ test('disables access logically, revokes sessions/links/roles and keeps the pers
   const id = account.account.accountId;
   const signed = cookie(await signIn(account.account.email).expect(200));
   const reset = (
-    await call('post', `/accounts/${id}/password-reset-invitations`, {}).expect(
-      201,
-    )
+    await call('post', `/accounts/${id}/password-reset-invitations`, {
+      confirmed: true,
+    }).expect(201)
   ).body;
   await call('post', `/accounts/${id}/disable`, {
     reason: 'Practice period completed',
+    confirmed: true,
   }).expect(204);
   await call('get', '/auth/me', undefined, signed).expect(401);
   await signIn(account.account.email).expect(401);
@@ -372,6 +543,7 @@ test('reinvites with the newly selected role and never resurrects old links, pas
   const id = account.account.accountId;
   await call('post', `/accounts/${id}/disable`, {
     reason: 'Practice period completed',
+    confirmed: true,
   }).expect(204);
   const next = (
     await call('post', `/accounts/${id}/reinvitations`, {
@@ -415,6 +587,7 @@ test('serializes activation against disable and always leaves the account disabl
   const responses = await Promise.all([
     call('post', `/accounts/${id}/disable`, {
       reason: 'Invitation cancelled by director',
+      confirmed: true,
     }),
     call(
       'post',
@@ -440,9 +613,9 @@ test('expires a recovery link without changing the existing password', async () 
   const account = await activeAccount();
   const id = account.account.accountId;
   const reset = (
-    await call('post', `/accounts/${id}/password-reset-invitations`, {}).expect(
-      201,
-    )
+    await call('post', `/accounts/${id}/password-reset-invitations`, {
+      confirmed: true,
+    }).expect(201)
   ).body;
   await fixture.owner.query(
     'ALTER TABLE iam.account_action_token DISABLE TRIGGER account_action_guard; ALTER TABLE iam.account_action_token DISABLE TRIGGER audit_row_change',
@@ -473,9 +646,9 @@ test('resets a password once and only revokes sessions when the new password com
   const id = account.account.accountId;
   const signed = cookie(await signIn(account.account.email).expect(200));
   const reset = (
-    await call('post', `/accounts/${id}/password-reset-invitations`, {}).expect(
-      201,
-    )
+    await call('post', `/accounts/${id}/password-reset-invitations`, {
+      confirmed: true,
+    }).expect(201)
   ).body;
   await call('get', '/auth/me', undefined, signed).expect(200);
   const next = 'The recipient chooses this passphrase.1';
@@ -496,7 +669,7 @@ test('serializes recovery consumption across application instances', async () =>
     await call(
       'post',
       `/accounts/${account.account.accountId}/password-reset-invitations`,
-      {},
+      { confirmed: true },
     ).expect(201)
   ).body;
   const second = await fixture.createApp();
@@ -614,7 +787,7 @@ test('protects former directors and supports admin-only suspension/reinvitation 
   await call(
     'post',
     `/accounts/${directorId}/disable`,
-    { reason: 'Administrative access incident' },
+    { reason: 'Administrative access incident', confirmed: true },
     adminCookie,
   ).expect(204);
   await call('get', '/auth/me').expect(401);
@@ -633,7 +806,7 @@ test('protects former directors and supports admin-only suspension/reinvitation 
   await call(
     'post',
     `/accounts/${fixture.administrator.accountId}/disable`,
-    { reason: 'Attempted administrator removal' },
+    { reason: 'Attempted administrator removal', confirmed: true },
     adminCookie,
   ).expect(403);
 });
@@ -727,6 +900,7 @@ test('rolls back all account changes when semantic auditing fails', async () => 
   try {
     await call('post', `/accounts/${id}/disable`, {
       reason: 'Attempt with injected failure',
+      confirmed: true,
     }).expect(503);
   } finally {
     await fixture.owner.query(

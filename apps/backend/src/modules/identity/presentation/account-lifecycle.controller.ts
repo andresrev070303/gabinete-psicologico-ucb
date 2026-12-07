@@ -35,6 +35,7 @@ import {
   InviteOperationalPipe,
   OperationalRolesPipe,
   UpdateAccountPipe,
+  ResetAccountPipe,
 } from './account-lifecycle.pipes.js';
 import { IdentityExceptionFilter } from './identity-exception.filter.js';
 import { identityActor } from './identity-actor.js';
@@ -124,6 +125,7 @@ export class AccountLifecycleController {
     @CurrentSession() session: PublicSession,
     @Req() request: Request,
     @Param('id', ParseUUIDPipe) id: string,
+    @Body(ResetAccountPipe) _input: { confirmed: true },
   ) {
     return this.accounts.issueReset(identityActor(user, session, request), id);
   }

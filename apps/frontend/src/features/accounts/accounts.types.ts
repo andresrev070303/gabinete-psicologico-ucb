@@ -48,6 +48,7 @@ export type IdentityAuditPage = Readonly<{
   pageSize: number;
 }>;
 export type InviteDirectorInput = Readonly<{
+  contactPhone?: string | null;
   identityDocNumber: string;
   identityDocComplement?: string;
   givenNames: string;

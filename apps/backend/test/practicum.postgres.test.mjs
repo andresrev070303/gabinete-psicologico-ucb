@@ -387,6 +387,46 @@ test('reuses one profile without registration or supervisor and finishes or reop
   }).expect(200);
   await recordedInterval(task);
 });
+test('validates task fields with individual errors and persists normalized Unicode and paragraphs', async () => {
+  const bad = await call(
+    'post',
+    `/practicum/placements/${placement.id}/tasks`,
+    {
+      id: randomUUID(),
+      title: 'ab',
+      projectLabel: '',
+      description: 'x'.repeat(2001),
+      activityKind: 'other',
+      startTimer: false,
+    },
+    studentCookie,
+  ).expect(400);
+  expect(bad.body).toMatchObject({
+    code: 'validation_failed',
+    fieldErrors: {
+      title: 'too_short',
+      projectLabel: 'required',
+      description: 'too_long',
+    },
+  });
+  const task = await createTask(studentCookie, {
+    title: '  Taller  2: apoyo ',
+    projectLabel: '  Extensio\u0301n  2026  ',
+    description: '  Primer párrafo\r\n\r\nSegundo párrafo  ',
+  });
+  expect(task).toMatchObject({
+    title: 'Taller 2: apoyo',
+    projectLabel: 'Extensión 2026',
+    description: 'Primer párrafo\n\nSegundo párrafo',
+  });
+  const missingRecipient = await call('post', '/practicum/placements', {
+    studentAccountId: randomUUID(),
+  }).expect(400);
+  expect(missingRecipient.body.fieldErrors).toEqual({
+    studentAccountId: 'invalid_choice',
+  });
+});
+
 test('orders and searches the directory alphabetically across pages, including Spanish names', async () => {
   for (const givenNames of ['Zoe', 'Álvaro', 'Ñora', 'Nora', 'Ñora']) {
     const student = await createStudent('assistant', {

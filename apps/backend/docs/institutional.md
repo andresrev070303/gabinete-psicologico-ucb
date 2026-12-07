@@ -4,6 +4,23 @@ El módulo permite al Director crear talleres, charlas, campañas, capacitacione
 
 ## Modelo y flujo
 
+La presentación HTTP valida texto y devuelve `validation_failed` con `fieldErrors` para los campos incorrectos. Comparte comprobaciones sintácticas con prácticas en `infrastructure/http/input-validation.ts`; la lógica de períodos y permisos permanece en dominio/aplicación y las referencias se verifican en la transacción existente. El frontend muestra los códigos conocidos debajo de cada entrada, sin avisos nativos del navegador. No se necesitan dependencias ni migraciones nuevas.
+
+| Dato | Regla |
+| --- | --- |
+| Nombre del registro | Obligatorio, 3–180 caracteres Unicode. |
+| Descripción | Opcional, hasta 4000 caracteres; conserva párrafos. |
+| Lugar | Opcional en actividades, hasta 160 caracteres. |
+| Código | Opcional en proyectos/convenios, hasta 60 caracteres; letras, números, espacios y separadores `._/-`. |
+| Nombre y tipo de institución nueva | Obligatorios; nombre de 3–200 caracteres, tipo del catálogo. |
+| Responsable | Obligatorio, cuenta activa de Director o Psicólogo; se verifica nuevamente al guardar. |
+| Institución | Obligatoria para convenios; si se indica debe estar activa y ser compatible con el convenio vinculado. |
+| Equipo y vínculos | IDs válidos y disponibles, sin integrantes repetidos y con el límite existente de 100 selecciones. |
+| Horario de actividad | Inicio obligatorio; fin opcional completo y estrictamente posterior. |
+| Vigencia de proyecto/convenio | Fechas opcionales; fin requiere inicio y puede coincidir con él. |
+
+Los textos usan NFC, recorte externo y reducción de espacios en entradas de una línea. Los nombres institucionales, títulos y lugares admiten tildes, números y puntuación, con alguna letra o número; no utilizan la restricción de nombres de personas. Los opcionales vacíos se normalizan a `null`. Se rechazan caracteres de control y fechas imposibles, incluido el año cero. Se permite planificar a futuro; una actividad completada no admite trasladar su inicio al futuro. Los errores de período y de referencias preservan su código de operación e incluyen `fieldErrors` cuando se puede identificar el campo.
+
 - Una actividad tiene fecha/hora en Bolivia, lugar, descripción, responsable y equipo. Puede vincularse opcionalmente con un proyecto y/o convenio. Su duración programada se calcula a partir del horario.
 - Un convenio representa un acuerdo con una institución obligatoria, código opcional, descripción, responsable y vigencia. Es un registro administrativo del acuerdo; la firma y los adjuntos quedan fuera de esta entrega.
 - Un proyecto/programa agrupa actividades y conserva su objetivo, responsable, código opcional y fechas opcionales. No es obligatorio crear un proyecto para registrar un evento.

@@ -15,6 +15,19 @@ import {
 import { InstitutionalTeamPicker } from './InstitutionalTeamPicker';
 import { ScheduleFields } from './ScheduleFields';
 import { readSchedule, serializeSchedule } from './institutional.schedule';
+import { FormField } from '../../components/FormField';
+import { useFieldErrors } from '../../lib/useFieldErrors';
+import {
+  FormValidationError,
+  getTextError,
+  hasErrors,
+  normalizeText,
+} from '../../lib/form-validation';
+import {
+  institutionalTextRules,
+  recordFieldErrors,
+  validateSchedule,
+} from './institutional.validation';
 import type {
   RecordDetails,
   RecordDraft,
@@ -68,6 +81,9 @@ export function RecordDialog({
     record: crypto.randomUUID(),
   }));
   const action = useAsyncMutation();
+  const { fieldErrors, setFieldErrors, clearFieldError } =
+    useFieldErrors<string>();
+  const institutionErrors = useFieldErrors<string>();
   const loader = useCallback(
     (signal: AbortSignal) => getInstitutionalCatalog(signal),
     [],
@@ -95,6 +111,7 @@ export function RecordDialog({
     };
   }, []);
   function changeType(next: RecordType) {
+    setFieldErrors({});
     const nextKind = kindForType(next);
     if (nextKind !== kind) {
       setStart(readSchedule(null, nextKind));
@@ -105,39 +122,121 @@ export function RecordDialog({
     setType(next);
   }
   async function addInstitution() {
-    if (institutionName.trim().length < 3) return;
+    if (action.busy) return;
+    const errors = {
+      name: getTextError(institutionName, institutionalTextRules.name),
+      kind: [
+        'university',
+        'ucb_unit',
+        'company',
+        'school',
+        'ngo',
+        'public',
+        'other',
+      ].includes(institutionKind)
+        ? undefined
+        : 'Selecciona un tipo de institución válido.',
+    };
+    institutionErrors.setFieldErrors(errors);
+    action.clearError();
+    if (hasErrors(errors)) return;
     await action.run(
       (signal) =>
         createInstitution(
           {
             id: institutionRequestId,
-            name: institutionName.trim(),
+            name: normalizeText(institutionName),
             kind: institutionKind,
           },
           signal,
         ),
       async (saved) => {
         setInstitutionId(saved.id);
+        clearFieldError('institutionId');
         setNewInstitution(false);
         setInstitutionName('');
         setInstitutionRequestId(crypto.randomUUID());
         await catalog.refresh();
+      },
+      (failure) => {
+        if (!(failure instanceof FormValidationError)) return false;
+        institutionErrors.setFieldErrors(failure.fields);
+        return true;
       },
     );
   }
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (blocked || newInstitution) return;
-    if (!event.currentTarget.checkValidity()) {
-      event.currentTarget.reportValidity();
-      return;
-    }
     const data = new FormData(event.currentTarget);
+    const venue = String(data.get('venue') ?? '');
+    const code = String(data.get('code') ?? '');
+    const errors = {
+      title: getTextError(title, institutionalTextRules.title),
+      description: getTextError(
+        description,
+        institutionalTextRules.description,
+      ),
+      venue:
+        kind === 'activity'
+          ? getTextError(venue, institutionalTextRules.venue)
+          : undefined,
+      code:
+        kind !== 'activity'
+          ? getTextError(code, institutionalTextRules.code)
+          : undefined,
+      institutionId: !institutionId
+        ? kind === 'agreement'
+          ? 'Selecciona una institución para el convenio.'
+          : undefined
+        : !catalog.data?.institutions.some((item) => item.id === institutionId)
+          ? 'Selecciona una institución disponible.'
+          : undefined,
+      responsibleAccountId: !responsible
+        ? 'Selecciona un responsable.'
+        : !catalog.data?.people.some(
+              (person) =>
+                person.accountId === responsible &&
+                person.roles.some((role) =>
+                  ['director', 'psychologist'].includes(role),
+                ),
+            )
+          ? 'Selecciona un responsable activo con perfil de Director o Psicólogo.'
+          : undefined,
+      memberAccountIds:
+        members.length > 100
+          ? 'El equipo no puede superar 100 integrantes.'
+          : members.some(
+                (id) =>
+                  !catalog.data?.people.some(
+                    (person) => person.accountId === id,
+                  ),
+              )
+            ? 'Algún integrante ya no está disponible. Actualiza el equipo.'
+            : undefined,
+      projectId:
+        kind === 'activity' &&
+        projectId &&
+        !catalog.data?.projects.some((item) => item.id === projectId)
+          ? 'Selecciona un proyecto disponible.'
+          : undefined,
+      agreementId:
+        kind === 'activity' &&
+        agreementId &&
+        (!selectedAgreement ||
+          selectedAgreement.institutionId !== institutionId)
+          ? 'Selecciona un convenio que corresponda a la institución.'
+          : undefined,
+      ...validateSchedule(start, end, kind, current?.status === 'completed'),
+    };
+    setFieldErrors(errors);
+    action.clearError();
+    if (hasErrors(errors)) return;
     const input: RecordDraft = {
       kind,
       type,
-      title: title.trim(),
-      description: description.trim() || null,
+      title: normalizeText(title),
+      description: normalizeText(description, true) || null,
       startsAt: serializedStart,
       endsAt: serializedEnd,
       institutionId: institutionId || null,
@@ -145,14 +244,8 @@ export function RecordDialog({
       memberAccountIds: members,
       projectId: kind === 'activity' ? projectId || null : null,
       agreementId: kind === 'activity' ? agreementId || null : null,
-      code:
-        kind === 'activity'
-          ? null
-          : String(data.get('code') ?? '').trim() || null,
-      venue:
-        kind === 'activity'
-          ? String(data.get('venue') ?? '').trim() || null
-          : null,
+      code: kind === 'activity' ? null : normalizeText(code) || null,
+      venue: kind === 'activity' ? normalizeText(venue) || null : null,
     };
     await action.run(
       (signal) =>
@@ -164,6 +257,11 @@ export function RecordDialog({
             )
           : createRecord({ ...input, id: ids.record }, signal),
       onSaved,
+      (failure) => {
+        if (!(failure instanceof FormValidationError)) return false;
+        setFieldErrors(recordFieldErrors(failure.fields));
+        return true;
+      },
     );
   }
   return (
@@ -191,6 +289,7 @@ export function RecordDialog({
         </button>
       </header>
       <form
+        noValidate
         aria-label="Datos del registro institucional"
         onSubmit={(event) => {
           void submit(event);
@@ -215,48 +314,70 @@ export function RecordDialog({
             {action.error}
           </p>
         )}
-        <label>
-          ¿Qué quieres registrar?
-          <select
-            value={type}
-            disabled={blocked}
-            onChange={(event) => changeType(event.target.value as RecordType)}
-          >
-            {Object.entries(typeLabels)
-              .filter(
-                ([value]) =>
-                  !current || kindForType(value as RecordType) === current.kind,
-              )
-              .map(([value, label]) => (
-                <option key={value} value={value}>
-                  {label}
-                </option>
-              ))}
-          </select>
-        </label>
-        <label>
-          Nombre
-          <input
-            value={title}
-            onChange={(event) => setTitle(event.target.value)}
-            required
-            minLength={3}
-            maxLength={180}
-            disabled={blocked}
-          />
-        </label>
-        <label>
-          {kind === 'agreement'
-            ? 'Descripción del acuerdo'
-            : 'Descripción u objetivo'}
-          <textarea
-            value={description}
-            onChange={(event) => setDescription(event.target.value)}
-            maxLength={4000}
-            rows={3}
-            disabled={blocked}
-          />
-        </label>
+        <FormField
+          label="¿Qué quieres registrar?"
+          required
+          error={fieldErrors.type}
+        >
+          {(props) => (
+            <select
+              {...props}
+              value={type}
+              disabled={blocked}
+              onChange={(event) => changeType(event.target.value as RecordType)}
+            >
+              {Object.entries(typeLabels)
+                .filter(
+                  ([value]) =>
+                    !current ||
+                    kindForType(value as RecordType) === current.kind,
+                )
+                .map(([value, label]) => (
+                  <option key={value} value={value}>
+                    {label}
+                  </option>
+                ))}
+            </select>
+          )}
+        </FormField>
+        <FormField label="Nombre" required error={fieldErrors.title}>
+          {(props) => (
+            <input
+              {...props}
+              value={title}
+              onChange={(event) => {
+                setTitle(event.target.value);
+                clearFieldError('title');
+              }}
+              required
+              minLength={3}
+              maxLength={180}
+              disabled={blocked}
+            />
+          )}
+        </FormField>
+        <FormField
+          label={
+            kind === 'agreement'
+              ? 'Descripción del acuerdo'
+              : 'Descripción u objetivo'
+          }
+          error={fieldErrors.description}
+        >
+          {(props) => (
+            <textarea
+              {...props}
+              value={description}
+              onChange={(event) => {
+                setDescription(event.target.value);
+                clearFieldError('description');
+              }}
+              maxLength={4000}
+              rows={3}
+              disabled={blocked}
+            />
+          )}
+        </FormField>
         {kind === 'activity' ? (
           <div className="institutional-schedule-fields">
             <ScheduleFields
@@ -264,41 +385,70 @@ export function RecordDialog({
               value={start}
               required
               disabled={blocked}
-              onChange={setStart}
+              dateError={fieldErrors.startDate}
+              timeError={fieldErrors.startTime}
+              onChange={(value) => {
+                setStart(value);
+                clearFieldError('startDate');
+                clearFieldError('startTime');
+                clearFieldError('endDate');
+                clearFieldError('endTime');
+              }}
             />
             <ScheduleFields
               label="Fin"
               value={end}
               disabled={blocked}
               minDate={start.date}
-              onChange={setEnd}
+              dateError={fieldErrors.endDate}
+              timeError={fieldErrors.endTime}
+              onChange={(value) => {
+                setEnd(value);
+                clearFieldError('endDate');
+                clearFieldError('endTime');
+              }}
             />
           </div>
         ) : (
           <div className="institutional-form-grid">
-            <label>
-              Inicio de vigencia
-              <input
-                type="date"
-                value={start.date}
-                disabled={blocked}
-                onChange={(event) =>
-                  setStart({ ...start, date: event.target.value })
-                }
-              />
-            </label>
-            <label>
-              Fin de vigencia (opcional)
-              <input
-                type="date"
-                value={end.date}
-                min={start.date || undefined}
-                disabled={blocked}
-                onChange={(event) =>
-                  setEnd({ ...end, date: event.target.value })
-                }
-              />
-            </label>
+            <FormField
+              label="Inicio de vigencia"
+              required={!!end.date}
+              error={fieldErrors.startDate}
+            >
+              {(props) => (
+                <input
+                  {...props}
+                  type="date"
+                  value={start.date}
+                  disabled={blocked}
+                  required={!!end.date}
+                  onChange={(event) => {
+                    setStart({ ...start, date: event.target.value });
+                    clearFieldError('startDate');
+                    clearFieldError('endDate');
+                  }}
+                />
+              )}
+            </FormField>
+            <FormField
+              label="Fin de vigencia (opcional)"
+              error={fieldErrors.endDate}
+            >
+              {(props) => (
+                <input
+                  {...props}
+                  type="date"
+                  value={end.date}
+                  min={start.date || undefined}
+                  disabled={blocked}
+                  onChange={(event) => {
+                    setEnd({ ...end, date: event.target.value });
+                    clearFieldError('endDate');
+                  }}
+                />
+              )}
+            </FormField>
           </div>
         )}
         {kind === 'activity' && (
@@ -311,52 +461,75 @@ export function RecordDialog({
           </p>
         )}
         {kind === 'activity' ? (
-          <label>
-            Lugar
-            <input
-              name="venue"
-              defaultValue={current?.venue ?? ''}
-              maxLength={160}
-              disabled={blocked}
-            />
-          </label>
+          <FormField key="venue" label="Lugar" error={fieldErrors.venue}>
+            {(props) => (
+              <input
+                {...props}
+                name="venue"
+                defaultValue={current?.venue ?? ''}
+                maxLength={160}
+                disabled={blocked}
+                onChange={() => clearFieldError('venue')}
+              />
+            )}
+          </FormField>
         ) : (
-          <label>
-            Código (opcional)
-            <input
-              name="code"
-              defaultValue={current?.code ?? ''}
-              maxLength={60}
-              disabled={blocked}
-            />
-          </label>
-        )}
-        <label>
-          Institución{kind !== 'agreement' ? ' (opcional)' : ''}
-          <select
-            value={institutionId}
-            required={kind === 'agreement'}
-            disabled={blocked || !!selectedAgreement}
-            onChange={(event) => setInstitutionId(event.target.value)}
+          <FormField
+            key="code"
+            label="Código (opcional)"
+            error={fieldErrors.code}
           >
-            <option value="">
-              {kind === 'agreement'
-                ? 'Seleccionar institución'
-                : 'Sin institución vinculada'}
-            </option>
-            {catalog.data?.institutions.map((item) => (
-              <option key={item.id} value={item.id}>
-                {item.name}
+            {(props) => (
+              <input
+                {...props}
+                name="code"
+                defaultValue={current?.code ?? ''}
+                maxLength={60}
+                disabled={blocked}
+                onChange={() => clearFieldError('code')}
+              />
+            )}
+          </FormField>
+        )}
+        <FormField
+          label={`Institución${kind !== 'agreement' ? ' (opcional)' : ''}`}
+          required={kind === 'agreement'}
+          error={fieldErrors.institutionId}
+        >
+          {(props) => (
+            <select
+              {...props}
+              value={institutionId}
+              required={kind === 'agreement'}
+              disabled={blocked || !!selectedAgreement}
+              onChange={(event) => {
+                setInstitutionId(event.target.value);
+                clearFieldError('institutionId');
+                clearFieldError('agreementId');
+              }}
+            >
+              <option value="">
+                {kind === 'agreement'
+                  ? 'Seleccionar institución'
+                  : 'Sin institución vinculada'}
               </option>
-            ))}
-          </select>
-        </label>
+              {catalog.data?.institutions.map((item) => (
+                <option key={item.id} value={item.id}>
+                  {item.name}
+                </option>
+              ))}
+            </select>
+          )}
+        </FormField>
         {!selectedAgreement && (
           <button
             type="button"
             className="institutional-text-button"
             disabled={blocked}
-            onClick={() => setNewInstitution((previous) => !previous)}
+            onClick={() => {
+              setNewInstitution((previous) => !previous);
+              institutionErrors.setFieldErrors({});
+            }}
           >
             {newInstitution
               ? 'Cancelar nueva institución'
@@ -366,41 +539,61 @@ export function RecordDialog({
         {newInstitution && (
           <fieldset className="institutional-inline-form">
             <legend>Nueva institución</legend>
-            <label>
-              Nombre de la institución
-              <input
-                value={institutionName}
-                onChange={(event) => setInstitutionName(event.target.value)}
-                minLength={3}
-                maxLength={200}
-                disabled={action.busy}
-              />
-            </label>
-            <label>
-              Tipo de institución
-              <select
-                value={institutionKind}
-                onChange={(event) => setInstitutionKind(event.target.value)}
-                disabled={action.busy}
-              >
-                {[
-                  ['school', 'Colegio'],
-                  ['university', 'Universidad'],
-                  ['ucb_unit', 'Unidad UCB'],
-                  ['company', 'Empresa'],
-                  ['ngo', 'ONG'],
-                  ['public', 'Institución pública'],
-                  ['other', 'Otra'],
-                ].map(([value, label]) => (
-                  <option key={value} value={value}>
-                    {label}
-                  </option>
-                ))}
-              </select>
-            </label>
+            <FormField
+              label="Nombre de la institución"
+              required
+              error={institutionErrors.fieldErrors.name}
+            >
+              {(props) => (
+                <input
+                  {...props}
+                  value={institutionName}
+                  onChange={(event) => {
+                    setInstitutionName(event.target.value);
+                    institutionErrors.clearFieldError('name');
+                  }}
+                  required
+                  minLength={3}
+                  maxLength={200}
+                  disabled={action.busy}
+                />
+              )}
+            </FormField>
+            <FormField
+              label="Tipo de institución"
+              required
+              error={institutionErrors.fieldErrors.kind}
+            >
+              {(props) => (
+                <select
+                  {...props}
+                  value={institutionKind}
+                  onChange={(event) => {
+                    setInstitutionKind(event.target.value);
+                    institutionErrors.clearFieldError('kind');
+                  }}
+                  required
+                  disabled={action.busy}
+                >
+                  {[
+                    ['school', 'Colegio'],
+                    ['university', 'Universidad'],
+                    ['ucb_unit', 'Unidad UCB'],
+                    ['company', 'Empresa'],
+                    ['ngo', 'ONG'],
+                    ['public', 'Institución pública'],
+                    ['other', 'Otra'],
+                  ].map(([value, label]) => (
+                    <option key={value} value={value}>
+                      {label}
+                    </option>
+                  ))}
+                </select>
+              )}
+            </FormField>
             <button
               type="button"
-              disabled={action.busy || institutionName.trim().length < 3}
+              disabled={action.busy}
               onClick={() => {
                 void addInstitution();
               }}
@@ -409,34 +602,47 @@ export function RecordDialog({
             </button>
           </fieldset>
         )}
-        <label>
-          Responsable
-          <select
-            value={responsible}
-            required
-            disabled={blocked}
-            onChange={(event) => setResponsible(event.target.value)}
-          >
-            <option value="">Seleccionar responsable</option>
-            {catalog.data?.people
-              .filter((person) =>
-                person.roles.some(
-                  (role) => role === 'director' || role === 'psychologist',
-                ),
-              )
-              .map((person) => (
-                <option key={person.accountId} value={person.accountId}>
-                  {person.name}
-                </option>
-              ))}
-          </select>
-        </label>
+        <FormField
+          label="Responsable"
+          required
+          error={fieldErrors.responsibleAccountId}
+        >
+          {(props) => (
+            <select
+              {...props}
+              value={responsible}
+              required
+              disabled={blocked}
+              onChange={(event) => {
+                setResponsible(event.target.value);
+                clearFieldError('responsibleAccountId');
+              }}
+            >
+              <option value="">Seleccionar responsable</option>
+              {catalog.data?.people
+                .filter((person) =>
+                  person.roles.some(
+                    (role) => role === 'director' || role === 'psychologist',
+                  ),
+                )
+                .map((person) => (
+                  <option key={person.accountId} value={person.accountId}>
+                    {person.name}
+                  </option>
+                ))}
+            </select>
+          )}
+        </FormField>
         <InstitutionalTeamPicker
           people={people}
           responsibleAccountId={responsible}
           selected={members}
           disabled={blocked}
-          onChange={setMembers}
+          error={fieldErrors.memberAccountIds}
+          onChange={(value) => {
+            setMembers(value);
+            clearFieldError('memberAccountIds');
+          }}
         />
 
         {kind === 'activity' && (
@@ -446,43 +652,52 @@ export function RecordDialog({
             onToggle={(event) => setLinksOpen(event.currentTarget.open)}
           >
             <summary>Vincular con un proyecto o convenio (opcional)</summary>
-            <label>
-              Proyecto
-              <select
-                value={projectId}
-                disabled={blocked}
-                onChange={(event) => setProjectId(event.target.value)}
-              >
-                <option value="">Sin proyecto</option>
-                {catalog.data?.projects.map((item) => (
-                  <option key={item.id} value={item.id}>
-                    {item.title}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label>
-              Convenio
-              <select
-                value={agreementId}
-                disabled={blocked}
-                onChange={(event) => {
-                  setAgreementId(event.target.value);
-                  const agreement = catalog.data?.agreements.find(
-                    (item) => item.id === event.target.value,
-                  );
-                  if (agreement?.institutionId)
-                    setInstitutionId(agreement.institutionId);
-                }}
-              >
-                <option value="">Sin convenio</option>
-                {catalog.data?.agreements.map((item) => (
-                  <option key={item.id} value={item.id}>
-                    {item.title}
-                  </option>
-                ))}
-              </select>
-            </label>
+            <FormField label="Proyecto" error={fieldErrors.projectId}>
+              {(props) => (
+                <select
+                  {...props}
+                  value={projectId}
+                  disabled={blocked}
+                  onChange={(event) => {
+                    setProjectId(event.target.value);
+                    clearFieldError('projectId');
+                  }}
+                >
+                  <option value="">Sin proyecto</option>
+                  {catalog.data?.projects.map((item) => (
+                    <option key={item.id} value={item.id}>
+                      {item.title}
+                    </option>
+                  ))}
+                </select>
+              )}
+            </FormField>
+            <FormField label="Convenio" error={fieldErrors.agreementId}>
+              {(props) => (
+                <select
+                  {...props}
+                  value={agreementId}
+                  disabled={blocked}
+                  onChange={(event) => {
+                    setAgreementId(event.target.value);
+                    clearFieldError('agreementId');
+                    clearFieldError('institutionId');
+                    const agreement = catalog.data?.agreements.find(
+                      (item) => item.id === event.target.value,
+                    );
+                    if (agreement?.institutionId)
+                      setInstitutionId(agreement.institutionId);
+                  }}
+                >
+                  <option value="">Sin convenio</option>
+                  {catalog.data?.agreements.map((item) => (
+                    <option key={item.id} value={item.id}>
+                      {item.title}
+                    </option>
+                  ))}
+                </select>
+              )}
+            </FormField>
           </details>
         )}
         <footer>

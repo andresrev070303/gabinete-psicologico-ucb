@@ -18,6 +18,9 @@ const identityFields = [
   'roleCodes',
   'identityDocNumber',
   'identityDocComplement',
+  'contactPhone',
+  'reason',
+  'confirmed',
 ] as const;
 export type IdentityField = (typeof identityFields)[number];
 export type FieldErrors = Partial<Record<IdentityField, string>>;
@@ -33,11 +36,26 @@ const requiredMessages: Readonly<Record<IdentityField, string>> = {
   roleCodes: 'Selecciona un rol operativo.',
   identityDocNumber: 'El CI es obligatorio.',
   identityDocComplement: 'Completa el complemento.',
+  contactPhone: 'Ingresa un teléfono de contacto.',
+  reason: 'El motivo de desactivación es obligatorio.',
+  confirmed: 'Confirma esta acción para continuar.',
 };
 
 const messages: Readonly<Record<string, string>> = {
   required: 'Completa este campo.',
   invalid_email: 'Ingresa un correo electrónico válido.',
+  invalid_contact_phone:
+    'Ingresa un teléfono con números; puedes usar + al inicio, espacios, guiones, puntos y paréntesis.',
+  contact_phone_too_long: 'El teléfono no debe superar 50 caracteres.',
+  reason_too_short:
+    'El motivo de desactivación debe tener al menos 5 caracteres.',
+  reason_too_long: 'El motivo de desactivación no debe superar 240 caracteres.',
+  invalid_reason:
+    'Escribe el motivo de desactivación sin saltos de línea ni caracteres de control.',
+  disable_confirmation_required:
+    'Confirma la desactivación de la cuenta para continuar.',
+  reset_confirmation_required:
+    'Confirma la emisión del enlace de recuperación para continuar.',
   invalid_name: 'Usa solo letras, espacios, guiones o apóstrofos.',
   name_too_long: 'El nombre no debe superar 160 caracteres.',
   invalid_role: 'Selecciona un rol operativo.',
@@ -90,6 +108,36 @@ export function hasFieldErrors(fields: FieldErrors): boolean {
 
 export function normalizeEmail(value: string): string {
   return value.trim().toLowerCase();
+}
+export function normalizeContactPhone(value: string): string | null {
+  return value.trim().replace(/ +/gu, ' ') || null;
+}
+export function getContactPhoneError(value: string): string | undefined {
+  if (hasControls(value)) return messages.invalid_contact_phone;
+  const phone = normalizeContactPhone(value);
+  if (!phone) return undefined;
+  if (phone.length > 50) return messages.contact_phone_too_long;
+  if (!/^\+?[0-9 ().-]+$/u.test(phone) || !/[0-9]/u.test(phone))
+    return messages.invalid_contact_phone;
+  return undefined;
+}
+
+export function normalizeDisableReason(value: string): string {
+  return value.normalize('NFC').trim().replace(/ +/gu, ' ');
+}
+export function getDisableReasonError(value: string): string | undefined {
+  if (hasControls(value)) return messages.invalid_reason;
+  const reason = normalizeDisableReason(value);
+  if (!reason) return requiredMessages.reason;
+  if (reason.length < 5) return messages.reason_too_short;
+  if (reason.length > 240) return messages.reason_too_long;
+  return undefined;
+}
+export function getAccountConfirmationError(
+  confirmed: boolean,
+  operation: 'disable' | 'reset',
+): string | undefined {
+  return confirmed ? undefined : messages[`${operation}_confirmation_required`];
 }
 
 export function normalizeIdentityDocument(value: string): string {

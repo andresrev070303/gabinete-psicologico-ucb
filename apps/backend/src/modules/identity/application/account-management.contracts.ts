@@ -5,6 +5,7 @@ export type InviteDirectorInput = Readonly<{
   givenNames: string;
   familyNames: string;
   email: string;
+  contactPhone?: string | null;
 }>;
 export type ActivateAccountInput = Readonly<{
   token: string;

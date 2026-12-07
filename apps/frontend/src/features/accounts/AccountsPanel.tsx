@@ -9,6 +9,8 @@ import { InvitationResult } from './InvitationResult';
 import { AccountEditor } from './AccountEditor';
 import {
   getEmailError,
+  getContactPhoneError,
+  normalizeContactPhone,
   getIdentityDocumentError,
   getIdentityDocumentNumberError,
   getIdentityDocumentComplementError,
@@ -76,6 +78,7 @@ export function AccountsPanel({
     };
     const roles = selectedRoles(data);
     const complement = String(data.get('identityDocComplement') ?? '');
+    const phone = String(data.get('contactPhone') ?? '');
     const document = combineIdentityDocument(
       input.identityDocNumber,
       complement,
@@ -90,6 +93,7 @@ export function AccountsPanel({
       givenNames: getNameError(input.givenNames),
       familyNames: getNameError(input.familyNames, 'familyNames'),
       email: getEmailError(input.email),
+      contactPhone: getContactPhoneError(phone),
       roleCodes:
         canInviteOperational && roles.length !== 1
           ? 'Selecciona un rol operativo.'
@@ -98,8 +102,10 @@ export function AccountsPanel({
     setInvitationError(null);
     setFieldErrors(errors);
     if (hasFieldErrors(errors)) return;
+    const contactPhone = normalizeContactPhone(phone);
     const normalizedInput = {
       ...input,
+      ...(contactPhone ? { contactPhone } : {}),
       identityDocNumber: input.identityDocNumber.trim(),
       ...(complement.trim()
         ? { identityDocComplement: complement.trim().toUpperCase() }
@@ -263,6 +269,7 @@ export function AccountsPanel({
                           setManaged(account);
                           setInvitation(null);
                         }}
+                        aria-haspopup="dialog"
                       >
                         Gestionar cuenta
                       </button>

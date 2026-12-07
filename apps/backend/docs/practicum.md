@@ -23,6 +23,18 @@ La vista del Director sólo muestra datos del practicante, registro y total. Se 
 2. **Actividad**: seleccionar una actividad de ese proyecto o escribir una nueva.
 3. **Descripción**: describir el trabajo del intervalo, opcionalmente.
 
+Proyecto es obligatorio (1–180 caracteres Unicode) y Actividad también (3–180);
+Descripción es opcional (hasta 2000). La asignación requiere un practicante
+disponible. El mismo control se aplica al editar un registro y al iniciar una
+actividad existente. Se recortan espacios externos y se usa NFC; los nombres
+reducen espacios repetidos y conservan mayúsculas, tildes, números y puntuación,
+con al menos una letra o número. Las descripciones conservan párrafos y, vacías,
+se guardan como `null`. Los errores de cada campo se presentan debajo de la
+entrada, con el mismo rojo de Usuarios y `*` en los obligatorios. El backend
+repite las comprobaciones y entrega `fieldErrors` sin reemplazarlos por un error
+genérico. Cambiar el estado de una práctica exige un estado válido y un motivo
+de 5–500 caracteres, también recortado y con errores por campo.
+
 Al pulsar **Guardar e iniciar**, se inicia el cronómetro. Si se eligió una actividad
 existente, se reutiliza su definición y se crea un intervalo nuevo; las horas
 anteriores se conservan. Una actividad nueva se crea e inicia de forma atómica.

@@ -135,15 +135,18 @@ test('requires CI and persists its normalized complement without changing the na
     ...input,
     identityDocNumber: ' 00123456 ',
     identityDocComplement: ' 1a ',
+    contactPhone: ' +591  70000000 ',
   }).expect(201);
   expect(created.body.account.identityDocNumber).toBe('00123456-1A');
+  expect(created.body.account.contactPhone).toBe('+591 70000000');
   const saved = await fixture.owner.query(
-    'SELECT p.identity_doc_type,p.identity_doc_number FROM core.person p JOIN iam.account a ON a.person_id=p.id WHERE a.id=$1',
+    'SELECT p.identity_doc_type,p.identity_doc_number,p.contact_phone FROM core.person p JOIN iam.account a ON a.person_id=p.id WHERE a.id=$1',
     [created.body.account.accountId],
   );
   expect(saved.rows[0]).toEqual({
     identity_doc_type: 'ci',
     identity_doc_number: '00123456-1A',
+    contact_phone: '+591 70000000',
   });
   const before = await fixture.owner.query('SELECT count(*) FROM core.person');
   const duplicate = await post('/accounts/director-invitations', {

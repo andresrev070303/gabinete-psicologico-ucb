@@ -1,5 +1,13 @@
 import { BadRequestException } from '@nestjs/common';
 import type { PipeTransform } from '@nestjs/common';
+import {
+  InputIssue,
+  inputText,
+  optionalInputText,
+  inputId,
+  inputChoice,
+  validateFields,
+} from '../../../infrastructure/http/input-validation.js';
 import type {
   ListQuery,
   NewRecord,
@@ -50,8 +58,6 @@ function uuid(value: unknown): string {
     throw Error('Invalid id');
   return id.toLowerCase();
 }
-const optionalId = (value: unknown) =>
-  value === undefined || value === null || value === '' ? null : uuid(value);
 function choice<T extends string>(value: unknown, allowed: readonly T[]): T {
   if (typeof value !== 'string' || !allowed.includes(value as T))
     throw Error('Invalid choice');
@@ -81,6 +87,29 @@ function timestamp(value: unknown): string | null {
     throw Error('Invalid timestamp');
   return new Date(result).toISOString();
 }
+function scheduleInput(
+  value: unknown,
+  kind: string,
+  start: boolean,
+): string | null {
+  const dateField = start ? 'startDate' : 'endDate',
+    timeField = start ? 'startTime' : 'endTime';
+  if (value == null || value === '') {
+    if (start && kind === 'activity')
+      throw new InputIssue('required', dateField);
+    return null;
+  }
+  if (typeof value !== 'string' || !validDate(value.trim().slice(0, 10)))
+    throw new InputIssue('invalid_date', dateField);
+  try {
+    return kind === 'activity' ? timestamp(value.trim()) : date(value.trim());
+  } catch {
+    throw new InputIssue(
+      kind === 'activity' ? 'invalid_time' : 'invalid_date',
+      kind === 'activity' ? timeField : dateField,
+    );
+  }
+}
 const fields = [
   'kind',
   'type',
@@ -107,19 +136,31 @@ function draft(input: Record<string, unknown>): RecordDraft {
             ? (['agreement'] as const)
             : (['program'] as const),
         );
-  if (
-    !Array.isArray(input.memberAccountIds) ||
-    input.memberAccountIds.length > 100
-  )
-    throw Error('Invalid team');
-  const memberAccountIds = input.memberAccountIds.map(uuid);
-  if (new Set(memberAccountIds).size !== memberAccountIds.length)
-    throw Error('Duplicate member');
-  const institutionId = optionalId(input.institutionId);
-  const projectId = optionalId(input.projectId),
-    agreementId = optionalId(input.agreementId);
-  const venue = optionalText(input.venue, 160),
-    code = optionalText(input.code, 60);
+  const fields = validateFields({
+    title: () => inputText(input.title, 3, 180),
+    description: () => optionalInputText(input.description, 4000, true),
+    venue: () => optionalInputText(input.venue, 160),
+    code: () => optionalInputText(input.code, 60, false, true),
+    institutionId: () =>
+      kind === 'agreement'
+        ? inputId(input.institutionId)
+        : inputId(input.institutionId, true),
+    responsibleAccountId: () => inputId(input.responsibleAccountId),
+    projectId: () => inputId(input.projectId, true),
+    agreementId: () => inputId(input.agreementId, true),
+    startsAt: () => scheduleInput(input.startsAt, kind, true),
+    endsAt: () => scheduleInput(input.endsAt, kind, false),
+    memberAccountIds: () => {
+      if (!Array.isArray(input.memberAccountIds))
+        throw new InputIssue('invalid_choice');
+      if (input.memberAccountIds.length > 100) throw new InputIssue('too_many');
+      const members = input.memberAccountIds.map((value) => inputId(value));
+      if (new Set(members).size !== members.length)
+        throw new InputIssue('duplicate');
+      return members;
+    },
+  });
+  const { institutionId, projectId, agreementId, venue, code } = fields;
   if (
     (kind === 'agreement' && !institutionId) ||
     (kind !== 'activity' && (projectId || agreementId || venue)) ||
@@ -129,18 +170,7 @@ function draft(input: Record<string, unknown>): RecordDraft {
   return {
     kind,
     type,
-    title: text(input.title, 3, 180),
-    description: optionalText(input.description, 4000),
-    startsAt:
-      kind === 'activity' ? timestamp(input.startsAt) : date(input.startsAt),
-    endsAt: kind === 'activity' ? timestamp(input.endsAt) : date(input.endsAt),
-    institutionId,
-    responsibleAccountId: uuid(input.responsibleAccountId),
-    memberAccountIds,
-    projectId,
-    agreementId,
-    code,
-    venue,
+    ...fields,
   };
 }
 export const parseNewRecord = (value: unknown): NewRecord => {
@@ -195,16 +225,19 @@ export const parseInstitution = (value: unknown) => {
   const input = object(value, ['id', 'name', 'kind']);
   return {
     id: uuid(input.id),
-    name: text(input.name, 3, 200),
-    kind: choice(input.kind, [
-      'university',
-      'ucb_unit',
-      'company',
-      'school',
-      'ngo',
-      'public',
-      'other',
-    ]),
+    ...validateFields({
+      name: () => inputText(input.name, 3, 200),
+      kind: () =>
+        inputChoice(input.kind, [
+          'university',
+          'ucb_unit',
+          'company',
+          'school',
+          'ngo',
+          'public',
+          'other',
+        ]),
+    }),
   };
 };
 export const parseKind = (value: unknown) => choice(value, recordKinds);
@@ -257,7 +290,8 @@ export class InstitutionalInputPipe<T> implements PipeTransform<unknown, T> {
   transform(value: unknown): T {
     try {
       return this.parse(value);
-    } catch {
+    } catch (error) {
+      if (error instanceof BadRequestException) throw error;
       throw new BadRequestException({
         statusCode: 400,
         code: 'invalid_input',

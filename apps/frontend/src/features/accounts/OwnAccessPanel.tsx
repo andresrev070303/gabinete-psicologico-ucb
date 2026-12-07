@@ -15,6 +15,8 @@ import {
   getCurrentPasswordError,
   getNewPasswordError,
   getConfirmationError,
+  getContactPhoneError,
+  normalizeContactPhone,
   hasFieldErrors,
   IdentityValidationError,
   PASSWORD_REQUIREMENTS,
@@ -123,10 +125,16 @@ function OwnAccessDetails({ onSessionEnded }: { onSessionEnded: () => void }) {
       {message && <p role="status">{message}</p>}
       <form
         aria-label="Mi teléfono de contacto"
+        noValidate
         onSubmit={(event) => {
           event.preventDefault();
+          const contactPhone = getContactPhoneError(phone);
+          setError(null);
+          setMessage(null);
+          setFieldErrors({ contactPhone });
+          if (contactPhone) return;
           void run(
-            (signal) => updateContact(phone.trim() || null, signal),
+            (signal) => updateContact(normalizeContactPhone(phone), signal),
             'Teléfono de contacto actualizado.',
           );
         }}
@@ -137,10 +145,22 @@ function OwnAccessDetails({ onSessionEnded }: { onSessionEnded: () => void }) {
             type="tel"
             value={phone}
             maxLength={50}
-            onChange={(event) => setPhone(event.target.value)}
+            autoComplete="tel"
+            aria-invalid={!!fieldErrors.contactPhone}
+            aria-describedby={
+              fieldErrors.contactPhone ? 'own-contact-phone-error' : undefined
+            }
+            onChange={(event) => {
+              setPhone(event.target.value);
+              clearFieldError('contactPhone');
+            }}
             disabled={busy}
           />
         </label>
+        <FieldError
+          id="own-contact-phone-error"
+          message={fieldErrors.contactPhone}
+        />
         <button disabled={busy}>Guardar contacto</button>
       </form>
       <form

@@ -113,7 +113,7 @@ export class PostgresDirectorManagementStore
       true,
       async (tx) => {
         const people = await tx.execute<{ id: string }>(
-          sql`INSERT INTO core.person(given_names,family_names,identity_doc_type,identity_doc_number) VALUES(${input.givenNames},${input.familyNames},${CI_DOCUMENT_TYPE},${input.identityDocNumber}) RETURNING id`,
+          sql`INSERT INTO core.person(given_names,family_names,identity_doc_type,identity_doc_number,contact_phone) VALUES(${input.givenNames},${input.familyNames},${CI_DOCUMENT_TYPE},${input.identityDocNumber},${input.contactPhone ?? null}) RETURNING id`,
         );
         const accounts = await tx.execute<{ id: string }>(
           sql`INSERT INTO iam.account(person_id,email,account_status,auth_method) VALUES(${people.rows[0].id}::uuid,${input.email},'invited','local') RETURNING id`,

@@ -1,5 +1,7 @@
 import { useId, useState } from 'react';
 import type { KeyboardEvent } from 'react';
+import { RequiredMark } from '../../components/RequiredMark';
+import { FieldError } from '../../components/FieldError';
 
 export function ActivityCombobox({
   label,
@@ -9,6 +11,7 @@ export function ActivityCombobox({
   minLength = 1,
   placeholder,
   onChange,
+  error,
 }: {
   label: string;
   value: string;
@@ -17,6 +20,7 @@ export function ActivityCombobox({
   minLength?: number;
   placeholder: string;
   onChange: (value: string) => void;
+  error?: string;
 }) {
   const id = useId();
   const [open, setOpen] = useState(false);
@@ -68,13 +72,20 @@ export function ActivityCombobox({
         if (!event.currentTarget.contains(event.relatedTarget)) setOpen(false);
       }}
     >
-      <label htmlFor={id}>{label}</label>
+      <label htmlFor={id}>
+        <span>
+          {label}
+          <RequiredMark />
+        </span>
+      </label>
       <div className="activity-combobox-control">
         <input
           id={id}
           role="combobox"
           value={value}
           required
+          aria-invalid={!!error}
+          aria-describedby={error ? `${id}-error` : undefined}
           minLength={minLength}
           maxLength={180}
           disabled={disabled}
@@ -111,6 +122,7 @@ export function ActivityCombobox({
           <span aria-hidden="true">▾</span>
         </button>
       </div>
+      <FieldError id={`${id}-error`} message={error} />
       {open && !disabled && (
         <div className="activity-combobox-popup">
           <div

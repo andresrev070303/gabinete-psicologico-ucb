@@ -1,4 +1,4 @@
-// @vitest-environment happy-dom
+﻿// @vitest-environment happy-dom
 import {
   act,
   cleanup,
@@ -234,6 +234,9 @@ describe('Account management panels', () => {
     expect(JSON.parse(fetchMock.mock.calls[1]![1]!.body as string).email).toBe(
       'candidate@example.test',
     );
+    expect(
+      JSON.parse(fetchMock.mock.calls[1]![1]!.body as string),
+    ).not.toHaveProperty('contactPhone');
     const email = screen.getByLabelText('Correo electrónico');
     const field = email.closest('.form-field');
     const error = screen.getByRole('alert');
@@ -301,9 +304,7 @@ describe('Account management panels', () => {
     expect(fetchMock).toHaveBeenCalledTimes(1);
     const document = screen.getByLabelText<HTMLInputElement>('CI');
     fireEvent.change(document, { target: { value: ' 00123456 ' } });
-    const complement = screen.getByLabelText<HTMLInputElement>(
-      'Complemento (opcional)',
-    );
+    const complement = screen.getByLabelText<HTMLInputElement>('Complemento');
     expect(complement.required).toBe(false);
     fireEvent.change(complement, { target: { value: '1@' } });
     fireEvent.submit(form);
@@ -349,7 +350,7 @@ describe('Account management panels', () => {
     fireEvent.change(screen.getByLabelText('CI'), {
       target: { value: ' 00123456 ' },
     });
-    fireEvent.change(screen.getByLabelText('Complemento (opcional)'), {
+    fireEvent.change(screen.getByLabelText('Complemento'), {
       target: { value: '1a' },
     });
     const form = screen.getByRole('form', {
@@ -361,6 +362,17 @@ describe('Account management panels', () => {
     fireEvent.change(screen.getByLabelText('Nombres'), {
       target: { value: ' Mari\u0301a   José ' },
     });
+    const phone = screen.getByLabelText('Teléfono de contacto');
+    fireEvent.change(phone, { target: { value: 'llamar 70000000' } });
+    fireEvent.submit(form);
+    expect(screen.getByRole('alert').textContent).toContain(
+      'teléfono con números',
+    );
+    expect(
+      document.getElementById(phone.getAttribute('aria-describedby')!),
+    ).toBe(screen.getByRole('alert'));
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    fireEvent.change(phone, { target: { value: ' +591  70000000 ' } });
     fireEvent.submit(form);
     await screen.findByText(
       'Ya existe una cuenta con este correo electrónico.',
@@ -372,6 +384,7 @@ describe('Account management panels', () => {
       familyNames: 'de la Cruz',
       identityDocNumber: '00123456',
       identityDocComplement: '1A',
+      contactPhone: '+591 70000000',
     });
   });
 

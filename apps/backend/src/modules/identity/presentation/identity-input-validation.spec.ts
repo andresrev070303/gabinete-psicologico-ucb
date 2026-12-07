@@ -8,6 +8,9 @@ import {
   ChangePasswordPipe,
   InviteOperationalPipe,
   UpdateAccountPipe,
+  DisableAccountPipe,
+  ResetAccountPipe,
+  OperationalRolesPipe,
 } from './account-lifecycle.pipes.js';
 import { validateIdentityInput } from './identity-input-validation.js';
 
@@ -21,6 +24,84 @@ function rejection(work: () => unknown) {
   }
 }
 describe('Identity field error contract', () => {
+  it('validates profile and role together, including explicit role removal', () => {
+    const profile = {
+      givenNames: 'Ana',
+      familyNames: 'Pérez',
+      contactPhone: null,
+    };
+    for (const roleCodes of [[], ['assistant']])
+      expect(
+        new UpdateAccountPipe().transform({ ...profile, roleCodes }),
+      ).toEqual({ ...profile, roleCodes });
+    expect(
+      rejection(() =>
+        new UpdateAccountPipe().transform({
+          ...profile,
+          givenNames: '',
+          roleCodes: ['assistant', 'psychologist'],
+        }),
+      ),
+    ).toMatchObject({
+      fieldErrors: { givenNames: 'required', roleCodes: 'invalid_role' },
+    });
+    expect(
+      rejection(() =>
+        new OperationalRolesPipe().transform({ roleCodes: ['director'] }),
+      ),
+    ).toMatchObject({ fieldErrors: { roleCodes: 'invalid_role' } });
+  });
+  it.each([undefined, false, 'true', 1, null])(
+    'requires an explicit boolean confirmation for account actions',
+    (confirmed) => {
+      expect(
+        rejection(() => new ResetAccountPipe().transform({ confirmed })),
+      ).toMatchObject({
+        fieldErrors: { confirmed: 'reset_confirmation_required' },
+      });
+      expect(
+        rejection(() =>
+          new DisableAccountPipe().transform({
+            reason: 'Fin de prácticas',
+            confirmed,
+          }),
+        ),
+      ).toMatchObject({
+        fieldErrors: { confirmed: 'disable_confirmation_required' },
+      });
+    },
+  );
+  it('normalizes the disable reason and distinguishes its validation errors', () => {
+    expect(
+      new DisableAccountPipe().transform({
+        reason: '  Fin   de prácticas  ',
+        confirmed: true,
+      }),
+    ).toEqual({ reason: 'Fin de prácticas', confirmed: true });
+    expect(new ResetAccountPipe().transform({ confirmed: true })).toEqual({
+      confirmed: true,
+    });
+    for (const [reason, code] of [
+      ['', 'required'],
+      ['abc', 'reason_too_short'],
+      ['a'.repeat(241), 'reason_too_long'],
+      ['Fin\nprácticas', 'invalid_reason'],
+    ]) {
+      expect(
+        rejection(() =>
+          new DisableAccountPipe().transform({ reason, confirmed: true }),
+        ),
+      ).toMatchObject({ fieldErrors: { reason: code } });
+    }
+    expect(
+      rejection(() => new DisableAccountPipe().transform({})),
+    ).toMatchObject({
+      fieldErrors: {
+        reason: 'required',
+        confirmed: 'disable_confirmation_required',
+      },
+    });
+  });
   it('reports each malformed login field without echoing values', () => {
     expect(
       rejection(() =>

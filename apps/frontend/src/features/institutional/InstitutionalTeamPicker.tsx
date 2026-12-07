@@ -1,4 +1,5 @@
-import { useState } from 'react';
+import { useId, useState } from 'react';
+import { FieldError } from '../../components/FieldError';
 import type { TeamMember } from './institutional.types';
 
 export function InstitutionalTeamPicker({
@@ -7,21 +8,27 @@ export function InstitutionalTeamPicker({
   selected,
   disabled,
   onChange,
+  error,
 }: {
   people: readonly TeamMember[];
   responsibleAccountId: string;
   selected: readonly string[];
   disabled: boolean;
   onChange: (ids: readonly string[]) => void;
+  error?: string;
 }) {
   const [search, setSearch] = useState('');
+  const errorId = useId();
   const filtered = people.filter((person) =>
     person.name
       .toLocaleLowerCase('es')
-      .includes(search.toLocaleLowerCase('es')),
+      .includes(search.normalize('NFC').trim().toLocaleLowerCase('es')),
   );
   return (
-    <fieldset className="institutional-team">
+    <fieldset
+      className="institutional-team"
+      aria-describedby={error ? errorId : undefined}
+    >
       <legend>Equipo participante</legend>
       <p className="institutional-help">
         El responsable forma parte del equipo. Las personas añadidas recibirán
@@ -59,6 +66,7 @@ export function InstitutionalTeamPicker({
         ))}
         {!filtered.length && <p>No hay personas con ese nombre.</p>}
       </div>
+      <FieldError id={errorId} message={error} />
     </fieldset>
   );
 }

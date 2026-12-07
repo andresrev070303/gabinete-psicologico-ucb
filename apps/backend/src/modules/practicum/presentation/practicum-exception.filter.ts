@@ -24,6 +24,11 @@ export class PracticumExceptionFilter implements ExceptionFilter {
     if (status === 503) response.setHeader('Retry-After', '1');
     response
       .status(status)
-      .json({ statusCode: status, code: error.code, message: error.code });
+      .json({
+        statusCode: status,
+        code: error.code,
+        message: error.code,
+        ...(error.fieldErrors ? { fieldErrors: error.fieldErrors } : {}),
+      });
   }
 }

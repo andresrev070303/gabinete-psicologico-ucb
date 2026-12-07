@@ -14,8 +14,18 @@ import {
 } from './usePracticumResource';
 import { ActivityCombobox } from './ActivityCombobox';
 import type { Placement, PracticeTask, TimeEntry } from './practicum.types';
+import { FormField } from '../../components/FormField';
+import { useFieldErrors } from '../../lib/useFieldErrors';
+import {
+  FormValidationError,
+  getTextError,
+  hasErrors,
+  normalizeText,
+} from '../../lib/form-validation';
+import { practiceTextRules } from './practicum.validation';
 
-const normalized = (value: string) => value.trim().toLocaleLowerCase('es');
+const normalized = (value: string) =>
+  normalizeText(value).toLocaleLowerCase('es');
 
 async function loadActivities(placementId: string, signal: AbortSignal) {
   const tasks: PracticeTask[] = [];
@@ -68,6 +78,8 @@ export function ActivityDialog({
     entry: crypto.randomUUID(),
   }));
   const action = usePracticumMutation();
+  const { fieldErrors, setFieldErrors, clearFieldError } =
+    useFieldErrors<string>();
   const loadRecipients = useCallback(
     (signal: AbortSignal) => getCatalog(signal),
     [],
@@ -79,7 +91,14 @@ export function ActivityDialog({
         placement?.studentAccountId === recipientId
           ? placement
           : mode === 'assign'
-            ? await createPlacement({ studentAccountId: recipientId }, signal)
+            ? await createPlacement(
+                { studentAccountId: recipientId },
+                signal,
+              ).catch((failure: unknown) => {
+                if (!signal.aborted && failure instanceof FormValidationError)
+                  setFieldErrors(failure.fields);
+                throw failure;
+              })
             : null;
       if (!target)
         throw new Error(
@@ -90,7 +109,7 @@ export function ActivityDialog({
         tasks: await loadActivities(target.id, signal),
       };
     },
-    [placement, recipientId, mode],
+    [placement, recipientId, mode, setFieldErrors],
   );
   const options = usePracticumResource(load, !!recipientId);
   const ready =
@@ -124,6 +143,8 @@ export function ActivityDialog({
   }, []);
 
   function chooseActivity(value: string) {
+    clearFieldError('title');
+    clearFieldError('description');
     setActivity(value);
     const match = tasks.find(
       (task) =>
@@ -134,45 +155,69 @@ export function ActivityDialog({
   }
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!ready || blocked || (mode === 'own' && timerRunning)) return;
-    await action.run(async (signal) => {
-      if (mode === 'edit' && entry) {
-        await editEntry(
-          entry.id,
-          {
-            title: activity.trim(),
-            projectLabel: project.trim(),
-            description: description.trim() || null,
-            version: entry.version,
-          },
-          signal,
-        );
-      } else if (mode === 'own' && selected) {
-        await startTimer(
-          ready.placement.id,
-          {
-            id: ids.entry,
-            taskId: selected.id,
-            description: description.trim() || null,
-          },
-          signal,
-        );
-      } else {
-        await createTask(
-          ready.placement.id,
-          {
-            id: ids.task,
-            title: activity.trim(),
-            projectLabel: project.trim(),
-            activityKind: 'other',
-            description: description.trim() || null,
-            startTimer: mode === 'own',
-            entryId: mode === 'own' ? ids.entry : null,
-          },
-          signal,
-        );
-      }
-    }, onSaved);
+    if (
+      action.busy ||
+      options.busy ||
+      recipients.busy ||
+      (mode === 'own' && timerRunning)
+    )
+      return;
+    const errors = recipientId
+      ? {
+          title: getTextError(activity, practiceTextRules.title),
+          projectLabel: getTextError(project, practiceTextRules.projectLabel),
+          description: getTextError(description, practiceTextRules.description),
+        }
+      : { studentAccountId: 'Selecciona un practicante.' };
+    setFieldErrors(errors);
+    action.clearError();
+    if (hasErrors(errors) || !ready) return;
+    await action.run(
+      async (signal) => {
+        if (mode === 'edit' && entry) {
+          await editEntry(
+            entry.id,
+            {
+              title: normalizeText(activity),
+              projectLabel: normalizeText(project),
+              description: normalizeText(description, true) || null,
+              version: entry.version,
+            },
+            signal,
+          );
+        } else if (mode === 'own' && selected) {
+          await startTimer(
+            ready.placement.id,
+            {
+              id: ids.entry,
+              taskId: selected.id,
+              description: normalizeText(description, true) || null,
+            },
+            signal,
+          );
+        } else {
+          await createTask(
+            ready.placement.id,
+            {
+              id: ids.task,
+              title: normalizeText(activity),
+              projectLabel: normalizeText(project),
+              activityKind: 'other',
+              description: normalizeText(description, true) || null,
+              startTimer: mode === 'own',
+              entryId: mode === 'own' ? ids.entry : null,
+            },
+            signal,
+          );
+        }
+      },
+      onSaved,
+      (failure) => {
+        if (!(failure instanceof FormValidationError)) return false;
+        setFieldErrors(failure.fields);
+        return true;
+      },
+    );
   }
   return (
     <dialog
@@ -202,6 +247,7 @@ export function ActivityDialog({
         </button>
       </header>
       <form
+        noValidate
         className="practice-dialog-form"
         aria-label="Datos de la actividad"
         onSubmit={(event) => {
@@ -210,35 +256,42 @@ export function ActivityDialog({
       >
         {action.error && <p role="alert">{action.error}</p>}
         {mode === 'assign' && (
-          <label>
-            Practicante
-            <select
-              required
-              value={recipientId}
-              disabled={action.busy || recipients.busy}
-              onChange={(event) => {
-                setRecipientId(event.target.value);
-                setProject('');
-                setActivity('');
-                setDescription('');
-              }}
-            >
-              <option value="">Seleccionar practicante</option>
-              {placement &&
-                !recipients.data?.students.some(
-                  (student) => student.id === placement.studentAccountId,
-                ) && (
-                  <option value={placement.studentAccountId}>
-                    {placement.studentName}
+          <FormField
+            label="Practicante"
+            required
+            error={fieldErrors.studentAccountId}
+          >
+            {(props) => (
+              <select
+                {...props}
+                required
+                value={recipientId}
+                disabled={action.busy || recipients.busy}
+                onChange={(event) => {
+                  setRecipientId(event.target.value);
+                  setProject('');
+                  setActivity('');
+                  setDescription('');
+                  setFieldErrors({});
+                }}
+              >
+                <option value="">Seleccionar practicante</option>
+                {placement &&
+                  !recipients.data?.students.some(
+                    (student) => student.id === placement.studentAccountId,
+                  ) && (
+                    <option value={placement.studentAccountId}>
+                      {placement.studentName}
+                    </option>
+                  )}
+                {recipients.data?.students.map((student) => (
+                  <option key={student.id} value={student.id}>
+                    {student.name} · {student.email}
                   </option>
-                )}
-              {recipients.data?.students.map((student) => (
-                <option key={student.id} value={student.id}>
-                  {student.name} · {student.email}
-                </option>
-              ))}
-            </select>
-          </label>
+                ))}
+              </select>
+            )}
+          </FormField>
         )}
         {recipients.error && (
           <p role="alert">
@@ -254,7 +307,7 @@ export function ActivityDialog({
           </p>
         )}
         {options.busy && <p role="status">Cargando proyectos y actividades…</p>}
-        {options.error && (
+        {options.error && !fieldErrors.studentAccountId && (
           <p role="alert">
             {options.error}
             <button
@@ -269,6 +322,7 @@ export function ActivityDialog({
         )}
         <ActivityCombobox
           label="Proyecto"
+          error={fieldErrors.projectLabel}
           value={project}
           options={projects.map((value) => ({ value }))}
           disabled={blocked}
@@ -277,10 +331,14 @@ export function ActivityDialog({
             setProject(value);
             setActivity('');
             setDescription('');
+            clearFieldError('projectLabel');
+            clearFieldError('title');
+            clearFieldError('description');
           }}
         />
         <ActivityCombobox
           label="Actividad"
+          error={fieldErrors.title}
           value={activity}
           minLength={3}
           options={activityNames.map((value) => ({
@@ -300,17 +358,22 @@ export function ActivityDialog({
             Actividad asignada por el Director
           </p>
         )}
-        <label>
-          Descripción
-          <textarea
-            name="description"
-            value={description}
-            maxLength={2000}
-            rows={4}
-            disabled={blocked}
-            onChange={(event) => setDescription(event.target.value)}
-          />
-        </label>
+        <FormField label="Descripción" error={fieldErrors.description}>
+          {(props) => (
+            <textarea
+              {...props}
+              name="description"
+              value={description}
+              maxLength={2000}
+              rows={4}
+              disabled={blocked}
+              onChange={(event) => {
+                setDescription(event.target.value);
+                clearFieldError('description');
+              }}
+            />
+          )}
+        </FormField>
         <p className="practice-help">
           Puedes elegir una opción existente o escribir una nueva. Describe el
           trabajo sin incluir información clínica identificable.
@@ -328,9 +391,13 @@ export function ActivityDialog({
             type="submit"
             className="primary-button"
             disabled={
-              blocked ||
+              action.busy ||
+              options.busy ||
+              recipients.busy ||
               (mode === 'own' && timerRunning) ||
-              (mode !== 'edit' && ready?.placement.status !== 'active')
+              (mode !== 'edit' &&
+                !!ready &&
+                ready.placement.status !== 'active')
             }
           >
             {action.busy

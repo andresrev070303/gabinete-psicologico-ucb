@@ -5,12 +5,36 @@ import {
   listRecords,
   getRecord,
   archiveRecord,
+  createInstitution,
 } from './institutional.api';
 import {
   listNotifications,
   markNotificationRead,
 } from '../notifications/notifications.api';
 const fetcher = vi.fn<typeof fetch>();
+it('translates structured institution field errors without displaying arbitrary server messages', async () => {
+  fetcher.mockResolvedValueOnce(
+    Response.json(
+      {
+        code: 'validation_failed',
+        message: 'private detail',
+        fieldErrors: { name: 'too_short', secret: 'required' },
+      },
+      { status: 400 },
+    ),
+  );
+  await expect(
+    createInstitution(
+      { id: 'id', name: 'ab', kind: 'school' },
+      new AbortController().signal,
+    ),
+  ).rejects.toMatchObject({
+    name: 'FormValidationError',
+    fields: {
+      name: 'El nombre de la institución debe tener mínimo 3 caracteres.',
+    },
+  });
+});
 beforeEach(() => {
   vi.stubGlobal('fetch', fetcher);
   vi.stubEnv('VITE_API_URL', '/api');

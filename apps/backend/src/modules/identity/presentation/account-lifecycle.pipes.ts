@@ -9,6 +9,7 @@ import {
   normalizeContactPhone,
   normalizeDisableReason,
   validateOperationalRoles,
+  validateAccountConfirmation,
 } from '../domain/account-lifecycle.rules.js';
 import { InviteDirectorPipe } from './account-management.pipes.js';
 import { validateIdentityInput } from './identity-input-validation.js';
@@ -46,6 +47,7 @@ export class InviteOperationalPipe implements PipeTransform {
       'roleCodes',
       'identityDocNumber',
       'identityDocComplement',
+      'contactPhone',
     ]);
     return validated(() => ({
       ...new InviteDirectorPipe().transform({
@@ -54,6 +56,9 @@ export class InviteOperationalPipe implements PipeTransform {
         givenNames: input.givenNames,
         familyNames: input.familyNames,
         email: input.email,
+        ...(input.contactPhone === undefined
+          ? {}
+          : { contactPhone: input.contactPhone }),
       }),
       ...validateIdentityInput({
         roleCodes: () => validateOperationalRoles(input.roleCodes),
@@ -68,14 +73,20 @@ export class UpdateAccountPipe implements PipeTransform {
       'givenNames',
       'familyNames',
       'contactPhone',
+      'roleCodes',
     ]);
     return validated(() => ({
       ...validateIdentityInput({
         givenNames: () => normalizeIdentityName(input.givenNames, 'givenNames'),
         familyNames: () =>
           normalizeIdentityName(input.familyNames, 'familyNames'),
+        contactPhone: () => normalizeContactPhone(input.contactPhone),
+        ...(input.roleCodes === undefined
+          ? {}
+          : {
+              roleCodes: () => validateOperationalRoles(input.roleCodes, true),
+            }),
       }),
-      contactPhone: normalizeContactPhone(input.contactPhone),
     }));
   }
 }
@@ -83,16 +94,28 @@ export class UpdateAccountPipe implements PipeTransform {
 export class OperationalRolesPipe implements PipeTransform {
   transform(value: unknown) {
     const input = accountFields(value, ['roleCodes']);
-    return validated(() => ({
-      roleCodes: validateOperationalRoles(input.roleCodes, true),
-    }));
+    return validateIdentityInput({
+      roleCodes: () => validateOperationalRoles(input.roleCodes, true),
+    });
   }
 }
 @Injectable()
 export class DisableAccountPipe implements PipeTransform {
   transform(value: unknown) {
-    const input = accountFields(value, ['reason']);
-    return validated(() => ({ reason: normalizeDisableReason(input.reason) }));
+    const input = accountFields(value, ['reason', 'confirmed']);
+    return validateIdentityInput({
+      reason: () => normalizeDisableReason(input.reason),
+      confirmed: () => validateAccountConfirmation(input.confirmed, 'disable'),
+    });
+  }
+}
+@Injectable()
+export class ResetAccountPipe implements PipeTransform {
+  transform(value: unknown) {
+    const input = accountFields(value, ['confirmed']);
+    return validateIdentityInput({
+      confirmed: () => validateAccountConfirmation(input.confirmed, 'reset'),
+    });
   }
 }
 @Injectable()
@@ -109,8 +132,8 @@ export class ChangePasswordPipe implements PipeTransform {
 export class ContactPhonePipe implements PipeTransform {
   transform(value: unknown) {
     const input = accountFields(value, ['contactPhone']);
-    return validated(() => ({
-      contactPhone: normalizeContactPhone(input.contactPhone),
-    }));
+    return validateIdentityInput({
+      contactPhone: () => normalizeContactPhone(input.contactPhone),
+    });
   }
 }

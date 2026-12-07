@@ -99,7 +99,7 @@ describe('Account management API', () => {
     );
   });
   it.each([
-    [403, 'reauthentication_required', 'cierra sesión e ingresa nuevamente'],
+    [403, 'reauthentication_required', 'Cierra sesión e ingresa nuevamente'],
     [409, 'email_conflict', 'Ya existe una cuenta'],
     [409, 'identity_document_conflict', 'Ya existe una persona con este CI.'],
     [400, 'invalid_activation', 'inválido, venció o ya fue utilizado'],

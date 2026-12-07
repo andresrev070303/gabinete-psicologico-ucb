@@ -12,6 +12,7 @@ import { PracticumPersonalPanel } from './PracticumPersonalPanel';
 import { PracticumManagementPanel } from './PracticumManagementPanel';
 import { PracticumTimerBar, PracticumTimerProvider } from './PracticumTimer';
 import { PlacementForms } from './PlacementForms';
+import { ActivityDialog } from './ActivityDialog';
 import type { Placement, PracticeTask, TimeEntry } from './practicum.types';
 
 const student = {
@@ -333,6 +334,73 @@ describe('Independent practice activities', () => {
     expect(
       screen.getByRole('dialog', { name: 'Crear actividad' }),
     ).toBeDefined();
+  });
+  it('shows required and minimum errors under activity fields, then sends normalized names with digits and punctuation', async () => {
+    renderOwn();
+    await openCreate();
+    const form = screen.getByRole<HTMLFormElement>('form', {
+      name: 'Datos de la actividad',
+    });
+    expect(form.noValidate).toBe(true);
+    expect(form.querySelectorAll('.required-mark')).toHaveLength(2);
+    fireEvent.submit(form);
+    expect(screen.getByText('El proyecto es obligatorio.')).toBeDefined();
+    expect(screen.getByText('La actividad es obligatoria.')).toBeDefined();
+    expect(callsTo('/tasks')).toHaveLength(0);
+    fill(' Proyecto  2026 ', 'ab', '');
+    fireEvent.submit(form);
+    expect(
+      screen.getByText('La actividad debe tener mínimo 3 caracteres.'),
+    ).toBeDefined();
+    expect(
+      screen.getByLabelText('Actividad').getAttribute('aria-invalid'),
+    ).toBe('true');
+    fill(
+      '  Extensio\u0301n  2026  ',
+      ' Taller  2: apoyo ',
+      '  Primer párrafo\n\nSegundo párrafo.  ',
+    );
+    fireEvent.submit(form);
+    await waitFor(() => expect(callsTo('/tasks')).toHaveLength(1));
+    expect(JSON.parse(callsTo('/tasks')[0]![1]!.body as string)).toMatchObject({
+      projectLabel: 'Extensión 2026',
+      title: 'Taller 2: apoyo',
+      description: 'Primer párrafo\n\nSegundo párrafo.',
+    });
+  });
+  it('shows an unavailable recipient error under the selection when the backend rejects preparation', async () => {
+    const respond = fetcher.getMockImplementation()!;
+    fetcher.mockImplementation(async (input, options) => {
+      if (
+        new URL(String(input)).pathname.endsWith('/placements') &&
+        options?.method === 'POST'
+      )
+        return Response.json(
+          {
+            code: 'invalid_input',
+            fieldErrors: { studentAccountId: 'invalid_choice' },
+          },
+          { status: 400 },
+        );
+      return respond(input, options);
+    });
+    render(
+      <ActivityDialog mode="assign" onSaved={vi.fn()} onClose={vi.fn()} />,
+    );
+    await screen.findByRole('option', { name: /Test Student/u });
+    fireEvent.change(screen.getByLabelText('Practicante'), {
+      target: { value: 'student' },
+    });
+    const error = await screen.findByText(
+      'Selecciona un practicante disponible.',
+    );
+    expect(error.parentElement).toBe(
+      screen.getByLabelText('Practicante').parentElement,
+    );
+    expect(
+      screen.getByLabelText('Practicante').getAttribute('aria-invalid'),
+    ).toBe('true');
+    expect(callsTo('/tasks')).toHaveLength(0);
   });
   it('creates a personal project and activity and starts time without approval', async () => {
     renderOwn();

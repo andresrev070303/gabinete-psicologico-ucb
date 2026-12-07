@@ -3,6 +3,15 @@ import { updatePlacement } from './practicum.api';
 import { placementStatusLabels } from './practicum.presentation';
 import { usePracticumMutation } from './usePracticumResource';
 import type { Placement, PlacementStatus } from './practicum.types';
+import { FormField } from '../../components/FormField';
+import { useFieldErrors } from '../../lib/useFieldErrors';
+import {
+  FormValidationError,
+  getTextError,
+  hasErrors,
+  normalizeText,
+} from '../../lib/form-validation';
+import { practiceTextRules } from './practicum.validation';
 
 export function PlacementForms({
   placement,
@@ -14,23 +23,41 @@ export function PlacementForms({
   onCancel: () => void;
 }) {
   const action = usePracticumMutation();
+  const { fieldErrors, setFieldErrors, clearFieldError } =
+    useFieldErrors<string>();
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (action.busy) return;
     const data = new FormData(event.currentTarget);
+    const reason = String(data.get('reason') ?? '');
+    const status = String(data.get('status') ?? '');
+    const errors = {
+      reason: getTextError(reason, practiceTextRules.reason),
+      status: ['active', 'completed'].includes(status)
+        ? undefined
+        : 'Selecciona un estado válido.',
+    };
+    setFieldErrors(errors);
+    if (hasErrors(errors)) return;
     await action.run(
       (signal) =>
         updatePlacement(
           placement.id,
           {
-            status: String(data.get('status')) as PlacementStatus,
+            status: status as PlacementStatus,
             version: placement.version,
-            reason: String(data.get('reason')),
+            reason: normalizeText(reason, true),
           },
           signal,
         ),
       async () => {
         await onSaved();
         onCancel();
+      },
+      (failure) => {
+        if (!(failure instanceof FormValidationError)) return false;
+        setFieldErrors(failure.fields);
+        return true;
       },
     );
   }
@@ -42,36 +69,44 @@ export function PlacementForms({
       <h2>Estado de la práctica · {placement.studentName}</h2>
       {action.error && <p role="alert">{action.error}</p>}
       <form
+        noValidate
         className="practice-form"
         aria-label="Estado de la práctica"
         onSubmit={(event) => {
           void submit(event);
         }}
       >
-        <label>
-          Estado
-          <select
-            name="status"
-            defaultValue={placement.status}
-            disabled={action.busy}
-          >
-            {Object.entries(placementStatusLabels).map(([value, label]) => (
-              <option key={value} value={value}>
-                {label}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label>
-          Motivo
-          <textarea
-            name="reason"
-            minLength={5}
-            maxLength={500}
-            required
-            disabled={action.busy}
-          />
-        </label>
+        <FormField label="Estado" required error={fieldErrors.status}>
+          {(props) => (
+            <select
+              {...props}
+              name="status"
+              defaultValue={placement.status}
+              disabled={action.busy}
+              required
+              onChange={() => clearFieldError('status')}
+            >
+              {Object.entries(placementStatusLabels).map(([value, label]) => (
+                <option key={value} value={value}>
+                  {label}
+                </option>
+              ))}
+            </select>
+          )}
+        </FormField>
+        <FormField label="Motivo" required error={fieldErrors.reason}>
+          {(props) => (
+            <textarea
+              {...props}
+              name="reason"
+              minLength={5}
+              maxLength={500}
+              required
+              disabled={action.busy}
+              onChange={() => clearFieldError('reason')}
+            />
+          )}
+        </FormField>
         <div className="practice-actions">
           <button type="submit" disabled={action.busy}>
             Guardar estado

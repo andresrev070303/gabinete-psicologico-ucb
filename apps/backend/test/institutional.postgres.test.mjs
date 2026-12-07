@@ -207,6 +207,68 @@ test('requires authentication and excludes technical administrators and unassign
     member.credential,
   ).expect(403);
 });
+test('validates and normalizes institutional fields at the HTTP boundary and returns date/reference field errors', async () => {
+  const bad = await call(
+    'post',
+    '/institutional/records',
+    draft({
+      title: ' ',
+      description: 'x'.repeat(4001),
+      startsAt: '2026-02-30T13:00:00Z',
+      responsibleAccountId: '',
+    }),
+  ).expect(400);
+  expect(bad.body).toMatchObject({
+    code: 'validation_failed',
+    fieldErrors: {
+      title: 'required',
+      description: 'too_long',
+      startDate: 'invalid_date',
+      responsibleAccountId: 'required',
+    },
+  });
+  const period = await call(
+    'post',
+    '/institutional/records',
+    draft({ endsAt: '2026-01-02T12:00:00Z' }),
+  ).expect(400);
+  expect(period.body.fieldErrors).toEqual({ endsAt: 'end_before_start' });
+  const unavailable = await call(
+    'post',
+    '/institutional/records',
+    draft({ institutionId: randomUUID() }),
+  ).expect(409);
+  expect(unavailable.body.fieldErrors).toEqual({
+    institutionId: 'invalid_reference',
+  });
+  const { record } = await create({
+    title: '  Taller  2026: José  ',
+    description: '  Primer párrafo\r\n\r\nSegundo párrafo  ',
+    venue: '  Aula  2, UCB  ',
+  });
+  expect(record).toMatchObject({
+    title: 'Taller 2026: José',
+    description: 'Primer párrafo\n\nSegundo párrafo',
+    venue: 'Aula 2, UCB',
+  });
+  const invalidInstitution = await call('post', '/institutional/institutions', {
+    id: randomUUID(),
+    name: '!!!',
+    kind: 'school',
+  }).expect(400);
+  expect(invalidInstitution.body.fieldErrors).toEqual({
+    name: 'missing_content',
+  });
+  const institution = (
+    await call('post', '/institutional/institutions', {
+      id: randomUUID(),
+      name: '  Colegio  24 de Septiembre – Jose\u0301 ',
+      kind: 'school',
+    }).expect(201)
+  ).body;
+  expect(institution.name).toBe('Colegio 24 de Septiembre – José');
+});
+
 test('creates independent activities without a project or agreement', async () => {
   const { record } = await create({ memberAccountIds: [] });
   expect(record).toMatchObject({

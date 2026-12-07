@@ -37,22 +37,53 @@ export function validateOperationalRoles(
 }
 export function normalizeContactPhone(value: unknown): string | null {
   if (value === null || value === '') return null;
-  if (
-    typeof value !== 'string' ||
-    value.trim().length > 50 ||
-    !/^[+\d\s().-]+$/u.test(value) ||
-    hasControlCharacters(value)
-  )
-    throw new Error('Provide a valid contact phone number.');
-  return value.trim() || null;
+  if (typeof value !== 'string' || hasControlCharacters(value))
+    throw new IdentityInputError(
+      'invalid_contact_phone',
+      'Provide a valid contact phone number.',
+    );
+  const phone = value.trim().replace(/ +/gu, ' ');
+  if (!phone) return null;
+  if (phone.length > 50)
+    throw new IdentityInputError(
+      'contact_phone_too_long',
+      'The phone number is too long.',
+    );
+  if (!/^\+?[0-9 ().-]+$/u.test(phone) || !/[0-9]/u.test(phone))
+    throw new IdentityInputError(
+      'invalid_contact_phone',
+      'Provide a valid contact phone number.',
+    );
+  return phone;
 }
 export function normalizeDisableReason(value: unknown): string {
-  if (
-    typeof value !== 'string' ||
-    value.trim().length < 5 ||
-    value.trim().length > 240 ||
-    hasControlCharacters(value)
-  )
-    throw new Error('Provide a reason of 5 to 240 printable characters.');
-  return value.trim();
+  if (typeof value !== 'string')
+    throw new IdentityInputError('required', 'Provide a reason.');
+  if (hasControlCharacters(value))
+    throw new IdentityInputError(
+      'invalid_reason',
+      'Provide a printable reason.',
+    );
+  const reason = value.normalize('NFC').trim().replace(/ +/gu, ' ');
+  if (!reason) throw new IdentityInputError('required', 'Provide a reason.');
+  if (reason.length < 5)
+    throw new IdentityInputError(
+      'reason_too_short',
+      'The reason is too short.',
+    );
+  if (reason.length > 240)
+    throw new IdentityInputError('reason_too_long', 'The reason is too long.');
+  return reason;
+}
+
+export function validateAccountConfirmation(
+  value: unknown,
+  operation: 'disable' | 'reset',
+): true {
+  if (value !== true)
+    throw new IdentityInputError(
+      `${operation}_confirmation_required`,
+      'Confirm this account action.',
+    );
+  return true;
 }

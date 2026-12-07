@@ -35,6 +35,7 @@ import {
   InviteOperationalPipe,
   OperationalRolesPipe,
   UpdateAccountPipe,
+  ResetAccountPipe,
 } from './presentation/account-lifecycle.pipes.js';
 import { ActivateAccountService } from './application/activate-account.service.js';
 import { DirectorManagementService } from './application/director-management.service.js';
@@ -83,6 +84,7 @@ import {
     InviteOperationalPipe,
     OperationalRolesPipe,
     UpdateAccountPipe,
+    ResetAccountPipe,
     {
       provide: ACCESS_LINK_DELIVERY,
       inject: [ConfigService],

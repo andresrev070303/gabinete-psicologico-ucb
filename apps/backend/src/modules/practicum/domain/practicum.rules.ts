@@ -31,7 +31,10 @@ export type PracticumErrorCode =
   | 'unavailable';
 
 export class PracticumError extends Error {
-  constructor(readonly code: PracticumErrorCode) {
+  constructor(
+    readonly code: PracticumErrorCode,
+    readonly fieldErrors?: Readonly<Record<string, string>>,
+  ) {
     super(code);
     this.name = 'PracticumError';
   }

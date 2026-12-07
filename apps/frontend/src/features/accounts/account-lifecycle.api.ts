@@ -32,6 +32,7 @@ export function updateAccount(
     givenNames: string;
     familyNames: string;
     contactPhone: string | null;
+    roleCodes?: readonly OperationalRole[];
   },
   signal: AbortSignal,
 ) {
@@ -62,7 +63,7 @@ export function disableAccount(
   return command(
     `accounts/${encodeURIComponent(id)}/disable`,
     'POST',
-    { reason },
+    { reason, confirmed: true },
     signal,
   );
 }
@@ -80,7 +81,7 @@ export function reinviteAccount(
 export function issuePasswordReset(id: string, signal: AbortSignal) {
   return createAccessLink(
     `accounts/${encodeURIComponent(id)}/password-reset-invitations`,
-    {},
+    { confirmed: true },
     signal,
   );
 }

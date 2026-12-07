@@ -10,6 +10,7 @@ export type UpdateAccountInput = Readonly<{
   givenNames: string;
   familyNames: string;
   contactPhone: string | null;
+  roleCodes?: readonly OperationalRole[];
 }>;
 export type AccountAction = Readonly<{
   account: AccountSummary;

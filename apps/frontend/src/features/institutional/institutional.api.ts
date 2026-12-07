@@ -1,5 +1,6 @@
 import { isRecord, isNullableText, requestJson } from '../../lib/api-response';
 import { typeLabels } from './institutional.presentation';
+import { institutionalValidationMessages } from './institutional.validation';
 import type {
   InstitutionalCatalog,
   InstitutionalRecord,
@@ -116,6 +117,7 @@ export const createRecord = (
   signal: AbortSignal,
 ) =>
   requestJson('institutional/records', signal, isDetails, {
+    validation: institutionalValidationMessages,
     method: 'POST',
     input,
     messages,
@@ -126,6 +128,7 @@ export const updateRecord = (
   signal: AbortSignal,
 ) =>
   requestJson(path(key), signal, isDetails, {
+    validation: institutionalValidationMessages,
     method: 'PATCH',
     input,
     messages,
@@ -162,6 +165,7 @@ export const createInstitution = (
   signal: AbortSignal,
 ) =>
   requestJson('institutional/institutions', signal, isInstitution, {
+    validation: institutionalValidationMessages,
     method: 'POST',
     input,
     messages,

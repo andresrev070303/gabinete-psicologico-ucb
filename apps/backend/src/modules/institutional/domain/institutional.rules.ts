@@ -27,7 +27,10 @@ export type InstitutionalErrorCode =
   | 'linked_records'
   | 'unavailable';
 export class InstitutionalError extends Error {
-  constructor(readonly code: InstitutionalErrorCode) {
+  constructor(
+    readonly code: InstitutionalErrorCode,
+    readonly fieldErrors?: Readonly<Record<string, string>>,
+  ) {
     super(code);
     this.name = 'InstitutionalError';
   }
@@ -57,6 +60,7 @@ export function validDate(value: string): boolean {
   const date = new Date(`${value}T00:00:00Z`);
   return (
     /^\d{4}-\d{2}-\d{2}$/u.test(value) &&
+    !value.startsWith('0000') &&
     Number.isFinite(date.getTime()) &&
     date.toISOString().slice(0, 10) === value
   );
@@ -67,7 +71,7 @@ export function validatePeriod(
   end: string | null,
 ): void {
   if (kind === 'activity' && !start)
-    throw new InstitutionalError('invalid_period');
+    throw new InstitutionalError('invalid_period', { startsAt: 'required' });
   for (const value of [start, end])
     if (
       value !== null &&
@@ -75,14 +79,22 @@ export function validatePeriod(
         ? !Number.isFinite(Date.parse(value))
         : !validDate(value))
     )
-      throw new InstitutionalError('invalid_period');
-  if (end && !start) throw new InstitutionalError('invalid_period');
+      throw new InstitutionalError('invalid_period', {
+        [value === start ? 'startsAt' : 'endsAt']: 'invalid_date',
+      });
+  if (end && !start)
+    throw new InstitutionalError('invalid_period', {
+      startsAt: 'start_required',
+    });
   if (
     start &&
     end &&
     (kind === 'activity' ? Date.parse(end) <= Date.parse(start) : end < start)
   )
-    throw new InstitutionalError('invalid_period');
+    throw new InstitutionalError('invalid_period', {
+      endsAt:
+        kind === 'activity' ? 'end_before_start' : 'end_date_before_start',
+    });
 }
 const transitions: Readonly<
   Record<RecordKind, Readonly<Record<string, readonly string[]>>>
@@ -134,7 +146,9 @@ export function assertEditable(
 ): void {
   if (kind === 'activity' && status === 'completed') {
     if (!start || Date.parse(start) > Date.parse(now))
-      throw new InstitutionalError('invalid_period');
+      throw new InstitutionalError('invalid_period', {
+        startsAt: 'future_completed',
+      });
     return;
   }
   if (isTerminal(kind, status))

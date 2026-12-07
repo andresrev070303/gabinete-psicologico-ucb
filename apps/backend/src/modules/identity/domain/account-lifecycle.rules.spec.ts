@@ -6,6 +6,32 @@ import {
 } from './account-lifecycle.rules.js';
 
 describe('Operational account boundaries', () => {
+  it.each([
+    [null, null],
+    ['', null],
+    ['  ', null],
+    [' +591  70000000 ', '+591 70000000'],
+    ['(591) 7000-0000', '(591) 7000-0000'],
+    ['7000.0000', '7000.0000'],
+  ])(
+    'normalizes an optional phone while preserving its formatting',
+    (input, expected) => {
+      expect(normalizeContactPhone(input)).toBe(expected);
+    },
+  );
+  it.each([
+    '700ABC',
+    '+591+70000000',
+    '70000000 ext 1',
+    '---',
+    '\n70000000',
+    '７０００００００',
+    '7'.repeat(51),
+    12345678,
+    undefined,
+  ])('rejects malformed phones', (value) => {
+    expect(() => normalizeContactPhone(value)).toThrow();
+  });
   it.each(['psychologist', 'assistant', 'degree_student'])(
     'allows an operational %s history',
     (role) => {

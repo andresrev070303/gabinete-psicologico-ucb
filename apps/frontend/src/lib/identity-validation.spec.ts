@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import {
   getEmailError,
+  getContactPhoneError,
+  normalizeContactPhone,
   getIdentityDocumentError,
   getIdentityDocumentNumberError,
   getIdentityDocumentComplementError,
@@ -19,6 +21,46 @@ import {
 } from './identity-validation';
 
 describe('Identity form validation', () => {
+  it.each([
+    ['', null],
+    ['   ', null],
+    [' +591  70000000 ', '+591 70000000'],
+    ['(591) 7000-0000', '(591) 7000-0000'],
+    ['7000.0000', '7000.0000'],
+  ])(
+    'accepts an optional contact phone and normalizes spacing',
+    (input, expected) => {
+      expect(getContactPhoneError(input!)).toBeUndefined();
+      expect(normalizeContactPhone(input!)).toBe(expected);
+    },
+  );
+  it.each([
+    '700ABC',
+    '+591+70000000',
+    '70000000 ext 1',
+    '---',
+    '\n70000000',
+    '７０００００００',
+  ])('rejects malformed contact phone values', (phone) => {
+    expect(getContactPhoneError(phone)).toContain('teléfono con números');
+  });
+  it('maps server phone errors and distinguishes the length limit', () => {
+    expect(getContactPhoneError('7'.repeat(51))).toBe(
+      'El teléfono no debe superar 50 caracteres.',
+    );
+    expect(
+      readIdentityValidation({
+        code: 'validation_failed',
+        fieldErrors: { contactPhone: 'invalid_contact_phone' },
+      })?.fields.contactPhone,
+    ).toBe(getContactPhoneError('ABC'));
+    expect(
+      readIdentityValidation({
+        code: 'validation_failed',
+        fieldErrors: { contactPhone: 'contact_phone_too_long' },
+      })?.fields.contactPhone,
+    ).toBe(getContactPhoneError('7'.repeat(51)));
+  });
   it('validates the two document inputs independently and composes the canonical number', () => {
     expect(combineIdentityDocument(' 00123 ', ' 1a ')).toBe('00123-1A');
     expect(combineIdentityDocument(' 00123 ', ' ')).toBe('00123');

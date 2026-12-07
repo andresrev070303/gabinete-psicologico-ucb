@@ -74,7 +74,12 @@ describe('Account lifecycle API', () => {
     fetcher.mockImplementation(async () => new Response(null, { status: 204 }));
     await updateAccount(
       'a/b',
-      { givenNames: 'A', familyNames: 'B', contactPhone: null },
+      {
+        givenNames: 'A',
+        familyNames: 'B',
+        contactPhone: null,
+        roleCodes: ['assistant'],
+      },
       signal,
     );
     await changeRoles('a', ['assistant'], signal);
@@ -102,6 +107,16 @@ describe('Account lifecycle API', () => {
       ],
       ['https://web.example.test/api/auth/contact', 'PUT'],
     ]);
+    expect(JSON.parse(fetcher.mock.calls[0]![1]!.body as string)).toEqual({
+      givenNames: 'A',
+      familyNames: 'B',
+      contactPhone: null,
+      roleCodes: ['assistant'],
+    });
+    expect(JSON.parse(fetcher.mock.calls[2]![1]!.body as string)).toEqual({
+      reason: 'Practice completed',
+      confirmed: true,
+    });
     expect(
       fetcher.mock.calls.every(
         ([, options]) => !String(options?.body).includes('sessionId'),
@@ -116,6 +131,9 @@ describe('Account lifecycle API', () => {
     expect(String(fetcher.mock.calls[1]![0])).toContain(
       '/password-reset-invitations',
     );
+    expect(JSON.parse(fetcher.mock.calls[1]![1]!.body as string)).toEqual({
+      confirmed: true,
+    });
   });
   it('validates session, contact and scoped audit responses', async () => {
     const sessions = [

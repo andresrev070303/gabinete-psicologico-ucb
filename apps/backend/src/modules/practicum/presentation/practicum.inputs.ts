@@ -1,5 +1,12 @@
 import { BadRequestException } from '@nestjs/common';
 import type { PipeTransform } from '@nestjs/common';
+import {
+  inputText,
+  optionalInputText,
+  inputId,
+  inputChoice,
+  validateFields,
+} from '../../../infrastructure/http/input-validation.js';
 import type {
   EntryChange,
   NewPlacement,
@@ -90,16 +97,18 @@ export const parseEmpty = (value: unknown): Record<string, never> => {
 };
 export const parsePlacement = (value: unknown): NewPlacement => {
   const input = record(value, ['studentAccountId']);
-  return {
-    studentAccountId: uuid(input.studentAccountId),
-  };
+  return validateFields({
+    studentAccountId: () => inputId(input.studentAccountId),
+  });
 };
 export const parsePlacementChange = (value: unknown): PlacementChange => {
   const input = record(value, ['status', 'version', 'reason']);
   return {
-    status: choice(input.status, placementStatuses),
     version: version(input.version),
-    reason: text(input.reason, 5, 500),
+    ...validateFields({
+      status: () => inputChoice(input.status, placementStatuses),
+      reason: () => inputText(input.reason, 5, 500, true),
+    }),
   };
 };
 export const parseTask = (value: unknown): NewTask => {
@@ -116,10 +125,12 @@ export const parseTask = (value: unknown): NewTask => {
     throw new Error('Invalid start option.');
   return {
     id: uuid(input.id),
-    title: text(input.title, 3, 180),
-    projectLabel: text(input.projectLabel, 1, 180),
+    ...validateFields({
+      title: () => inputText(input.title, 3, 180),
+      projectLabel: () => inputText(input.projectLabel, 1, 180),
+      description: () => optionalInputText(input.description, 2000, true),
+    }),
     activityKind: choice(input.activityKind, activityKinds),
-    description: optionalText(input.description),
     startTimer: input.startTimer,
     entryId: input.startTimer ? uuid(input.entryId) : null,
   };
@@ -152,7 +163,9 @@ export const parseStartTimer = (value: unknown): StartTimer => {
   return {
     id: uuid(input.id),
     taskId: uuid(input.taskId),
-    description: optionalText(input.description),
+    ...validateFields({
+      description: () => optionalInputText(input.description, 2000, true),
+    }),
   };
 };
 export const parseEntryChange = (value: unknown): EntryChange => {
@@ -163,9 +176,11 @@ export const parseEntryChange = (value: unknown): EntryChange => {
     'version',
   ]);
   return {
-    title: text(input.title, 3, 180),
-    projectLabel: text(input.projectLabel, 1, 180),
-    description: optionalText(input.description),
+    ...validateFields({
+      title: () => inputText(input.title, 3, 180),
+      projectLabel: () => inputText(input.projectLabel, 1, 180),
+      description: () => optionalInputText(input.description, 2000, true),
+    }),
     version: version(input.version),
   };
 };
@@ -222,7 +237,8 @@ export class PracticumInputPipe<T> implements PipeTransform<unknown, T> {
   transform(value: unknown): T {
     try {
       return this.parse(value);
-    } catch {
+    } catch (error) {
+      if (error instanceof BadRequestException) throw error;
       throw new BadRequestException({
         statusCode: 400,
         code: 'invalid_input',

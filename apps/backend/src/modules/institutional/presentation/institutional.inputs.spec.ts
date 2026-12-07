@@ -4,6 +4,8 @@ import {
   parseRecordChange,
   parseList,
   parseStatus,
+  parseInstitution,
+  InstitutionalInputPipe,
 } from './institutional.inputs.js';
 const id = '10000000-0000-4000-8000-000000000001';
 const input = {
@@ -23,6 +25,40 @@ const input = {
   venue: null,
 };
 describe('Institutional request validation', () => {
+  it('returns individual errors for text, choices and impossible dates instead of replacing them with a generic error', () => {
+    try {
+      new InstitutionalInputPipe(parseNewRecord).transform({
+        ...input,
+        title: ' ',
+        description: 'x'.repeat(4001),
+        startsAt: '2026-02-30T09:00:00Z',
+        responsibleAccountId: '',
+      });
+      expect.fail('Expected validation failure');
+    } catch (error) {
+      expect(error).toMatchObject({
+        response: {
+          code: 'validation_failed',
+          fieldErrors: {
+            title: 'required',
+            description: 'too_long',
+            startDate: 'invalid_date',
+            responsibleAccountId: 'required',
+          },
+        },
+      });
+    }
+    expect(
+      parseInstitution({
+        id,
+        name: '  Colegio  24 de Septiembre – Jose\u0301 ',
+        kind: 'school',
+      }),
+    ).toMatchObject({ name: 'Colegio 24 de Septiembre – José' });
+    expect(() =>
+      parseInstitution({ id, name: '!!!', kind: 'school' }),
+    ).toThrow();
+  });
   it('normalizes dates and preserves optional links', () => {
     expect(parseNewRecord(input)).toMatchObject({
       kind: 'activity',

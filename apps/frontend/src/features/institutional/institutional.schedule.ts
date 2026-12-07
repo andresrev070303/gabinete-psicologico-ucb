@@ -42,8 +42,9 @@ export function readSchedule(
   };
 }
 
-function validCalendarDate(value: string): boolean {
-  if (!/^\d{4}-\d{2}-\d{2}$/u.test(value)) return false;
+export function validCalendarDate(value: string): boolean {
+  if (!/^\d{4}-\d{2}-\d{2}$/u.test(value) || value.startsWith('0000'))
+    return false;
   const parsed = new Date(`${value}T00:00:00Z`);
   return (
     Number.isFinite(parsed.getTime()) &&

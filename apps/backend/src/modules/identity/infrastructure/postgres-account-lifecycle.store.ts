@@ -95,7 +95,7 @@ export class PostgresAccountLifecycleStore implements AccountLifecycleStore {
       async (tx) => {
         const person = (
           await tx.execute<{ id: string }>(
-            sql`INSERT INTO core.person(given_names,family_names,identity_doc_type,identity_doc_number) VALUES(${input.givenNames},${input.familyNames},${CI_DOCUMENT_TYPE},${input.identityDocNumber}) RETURNING id`,
+            sql`INSERT INTO core.person(given_names,family_names,identity_doc_type,identity_doc_number,contact_phone) VALUES(${input.givenNames},${input.familyNames},${CI_DOCUMENT_TYPE},${input.identityDocNumber},${input.contactPhone ?? null}) RETURNING id`,
           )
         ).rows[0];
         const account = (
@@ -122,13 +122,27 @@ export class PostgresAccountLifecycleStore implements AccountLifecycleStore {
     return this.operational(
       actor,
       'accounts.update_operational',
-      async (tx) => {
+      async (tx, state) => {
         const row = await lockedAccount(tx, id);
         this.assertOperational(actor, row);
-        await tx.execute(
-          sql`UPDATE core.person SET given_names=${input.givenNames},family_names=${input.familyNames},contact_phone=${input.contactPhone} WHERE id=${row.personId}::uuid`,
-        );
-        await recordIdentityAction(tx, 'profile_updated', id);
+        if (input.roleCodes !== undefined) {
+          if (
+            !state.permissions.includes('roles.assign_operational') ||
+            !state.permissions.includes('roles.revoke_operational')
+          )
+            throw new IdentityOperationError('forbidden');
+          await this.replaceRoles(tx, actor, state, row, input.roleCodes);
+        }
+        if (
+          row.givenNames !== input.givenNames ||
+          row.familyNames !== input.familyNames ||
+          row.contactPhone !== input.contactPhone
+        ) {
+          await tx.execute(
+            sql`UPDATE core.person SET given_names=${input.givenNames},family_names=${input.familyNames},contact_phone=${input.contactPhone} WHERE id=${row.personId}::uuid`,
+          );
+          await recordIdentityAction(tx, 'profile_updated', id);
+        }
       },
     );
   }
@@ -143,36 +157,45 @@ export class PostgresAccountLifecycleStore implements AccountLifecycleStore {
       async (tx, state) => {
         const row = await lockedAccount(tx, id);
         this.assertOperational(actor, row);
-        if (roles.some((role) => !this.delegation.allowsRole(role)))
-          throw new IdentityOperationError('forbidden');
-        if (!['active', 'invited'].includes(row.status))
-          throw new IdentityOperationError('invalid_state');
-        const granted = roles.filter((role) => !row.roles.includes(role));
-        const revoked = row.roles.filter(
-          (role) => !roles.includes(role as OperationalRole),
-        );
-        const principal = {
-          accountId: actor.accountId,
-          permissionCodes: state.permissions,
-        };
-        if (
-          granted.some(
-            (role) => !this.delegation.canAssignRole(principal, row, role),
-          ) ||
-          revoked.some(
-            (role) => !this.delegation.canRevokeRole(principal, row, role),
-          )
-        )
-          throw new IdentityOperationError('forbidden');
-        if (!granted.length && !revoked.length) return;
-        for (const role of revoked)
-          await tx.execute(sql`UPDATE iam.account_role ar SET revoked_at=clock_timestamp() FROM iam.role r
-        WHERE ar.role_id=r.id AND ar.account_id=${id}::uuid AND r.code=${role} AND ar.revoked_at IS NULL`);
-        await this.grantRoles(tx, id, granted);
-        await revokeSessions(tx, id, 'roles_changed');
-        await recordIdentityAction(tx, 'roles_changed', id);
+        await this.replaceRoles(tx, actor, state, row, roles);
       },
     );
+  }
+  private async replaceRoles(
+    tx: AppTransaction,
+    actor: IdentityActor,
+    state: ActorState,
+    row: AccountRow,
+    roles: readonly OperationalRole[],
+  ) {
+    if (roles.some((role) => !this.delegation.allowsRole(role)))
+      throw new IdentityOperationError('forbidden');
+    if (!['active', 'invited'].includes(row.status))
+      throw new IdentityOperationError('invalid_state');
+    const granted = roles.filter((role) => !row.roles.includes(role));
+    const revoked = row.roles.filter(
+      (role) => !roles.includes(role as OperationalRole),
+    );
+    const principal = {
+      accountId: actor.accountId,
+      permissionCodes: state.permissions,
+    };
+    if (
+      granted.some(
+        (role) => !this.delegation.canAssignRole(principal, row, role),
+      ) ||
+      revoked.some(
+        (role) => !this.delegation.canRevokeRole(principal, row, role),
+      )
+    )
+      throw new IdentityOperationError('forbidden');
+    if (!granted.length && !revoked.length) return;
+    for (const role of revoked)
+      await tx.execute(sql`UPDATE iam.account_role ar SET revoked_at=clock_timestamp() FROM iam.role r
+        WHERE ar.role_id=r.id AND ar.account_id=${row.accountId}::uuid AND r.code=${role} AND ar.revoked_at IS NULL`);
+    await this.grantRoles(tx, row.accountId, granted);
+    await revokeSessions(tx, row.accountId, 'roles_changed');
+    await recordIdentityAction(tx, 'roles_changed', row.accountId);
   }
   private lifecyclePermission(
     actor: IdentityActor,
