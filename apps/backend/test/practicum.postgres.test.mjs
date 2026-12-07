@@ -25,10 +25,12 @@ function call(method, path, body, credential = directorCookie) {
 }
 const signIn = (email) =>
   call('post', '/auth/sign-in', { email, password }, null);
+let nextDocument = 3000000;
 async function createStudent(role = 'assistant', names = {}) {
   const email = `practice-${randomUUID()}@example.test`;
   const invitation = (
     await call('post', '/accounts/operational-invitations', {
+      identityDocNumber: String(nextDocument++),
       givenNames: 'Test',
       familyNames: 'Practitioner',
       email,
@@ -137,7 +139,12 @@ beforeAll(async () => {
     await call(
       'post',
       '/accounts/director-invitations',
-      { givenNames: 'Test', familyNames: 'Director', email },
+      {
+        givenNames: 'Test',
+        familyNames: 'Director',
+        email,
+        identityDocNumber: String(nextDocument++),
+      },
       adminCookie,
     ).expect(201)
   ).body;
@@ -380,8 +387,8 @@ test('reuses one profile without registration or supervisor and finishes or reop
   }).expect(200);
   await recordedInterval(task);
 });
-test('orders the directory alphabetically across pages, including accented vowel names', async () => {
-  for (const givenNames of ['Zoe', 'Álvaro']) {
+test('orders and searches the directory alphabetically across pages, including Spanish names', async () => {
+  for (const givenNames of ['Zoe', 'Álvaro', 'Ñora', 'Nora', 'Ñora']) {
     const student = await createStudent('assistant', {
       givenNames,
       familyNames: 'Directory',
@@ -408,6 +415,56 @@ test('orders the directory alphabetically across pages, including accented vowel
     items.length,
   );
   await call('get', '/practicum/practitioners?cursor=invalid').expect(400);
+  const directory = items.filter((item) =>
+    item.studentName.endsWith(' Directory'),
+  );
+  expect(directory.map((item) => item.studentName)).toEqual([
+    'Álvaro Directory',
+    'Nora Directory',
+    'Ñora Directory',
+    'Ñora Directory',
+    'Zoe Directory',
+  ]);
+  const first = (
+    await call(
+      'get',
+      '/practicum/practitioners?search=directory&limit=2',
+    ).expect(200)
+  ).body;
+  const rest = (
+    await call(
+      'get',
+      `/practicum/practitioners?search=directory&limit=3&cursor=${first.nextCursor}`,
+    ).expect(200)
+  ).body;
+  expect(
+    [...first.items, ...rest.items].map((item) => item.studentAccountId),
+  ).toEqual(directory.map((item) => item.studentAccountId));
+  for (const search of ['ÁLVARO', directory[0].studentEmail.toUpperCase()]) {
+    const query = new URLSearchParams({ search });
+    const result = (
+      await call('get', `/practicum/placements?${query}`).expect(200)
+    ).body;
+    expect(result.items.map((item) => item.studentAccountId)).toEqual([
+      directory[0].studentAccountId,
+    ]);
+  }
+  for (const search of ['%', '_', "' OR true--"]) {
+    const query = new URLSearchParams({ search });
+    const result = (
+      await call('get', `/practicum/practitioners?${query}`).expect(200)
+    ).body;
+    expect(result.items).toHaveLength(0);
+  }
+  const ownOnly = (
+    await call(
+      'get',
+      '/practicum/placements?search=Directory',
+      undefined,
+      studentCookie,
+    ).expect(200)
+  ).body;
+  expect(ownOnly.items).toHaveLength(0);
 });
 test('lets the student create and resume a task as independent time intervals', async () => {
   const task = await createTask();

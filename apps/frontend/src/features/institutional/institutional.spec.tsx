@@ -103,9 +103,11 @@ describe('Unified institutional creation', () => {
     fireEvent.change(screen.getByPlaceholderText('Nombre o institución'), {
       target: { value: ' Colegio San Pedro ' },
     });
-    fireEvent.submit(
-      screen.getByRole('form', { name: 'Buscar registros institucionales' }),
-    );
+    expect(
+      screen
+        .getByRole('form', { name: 'Buscar registros institucionales' })
+        .closest('.surface-panel'),
+    ).toBeNull();
     await waitFor(() =>
       expect(api.listRecords).toHaveBeenCalledWith(
         { type: '', status: '', search: 'Colegio San Pedro', from: '', to: '' },

@@ -14,6 +14,7 @@ import type {
 } from '../application/account-management.contracts.js';
 import { IdentityOperationError } from '../application/account-management.contracts.js';
 import { canDesignateDirector } from '../domain/director.rules.js';
+import { CI_DOCUMENT_TYPE } from '../domain/identity-input.js';
 import {
   IdentityTransactions,
   safely,
@@ -24,6 +25,8 @@ import {
   accountProjection,
   summarizeAccount,
   operationalScope,
+  accountSearch,
+  accountOrderName,
 } from './account-queries.js';
 import type { AccountRow } from './account-queries.js';
 
@@ -61,6 +64,7 @@ export class PostgresDirectorManagementStore
     actor: IdentityActor,
     page: number,
     pageSize: number,
+    search = '',
   ): Promise<AccountPage> {
     return this.transaction(
       actor,
@@ -71,11 +75,12 @@ export class PostgresDirectorManagementStore
         const scope = administrator
           ? sql`true`
           : operationalScope(actor.accountId);
+        const filter = sql`${scope} AND ${accountSearch(search)}`;
         const rows = await tx.execute<AccountRow>(
-          sql`${this.projection()} WHERE ${scope} ORDER BY a.created_at DESC,a.id DESC LIMIT ${pageSize} OFFSET ${(page - 1) * pageSize}`,
+          sql`${this.projection()} WHERE ${filter} ORDER BY ${accountOrderName},a.id LIMIT ${pageSize} OFFSET ${(page - 1) * pageSize}`,
         );
         const total = await tx.execute<{ count: number }>(
-          sql`SELECT count(*)::integer AS count FROM iam.account a WHERE ${scope}`,
+          sql`SELECT count(*)::integer AS count FROM iam.account a JOIN core.person p ON p.id=a.person_id WHERE ${filter}`,
         );
         return {
           items: rows.rows.map((row) =>
@@ -108,7 +113,7 @@ export class PostgresDirectorManagementStore
       true,
       async (tx) => {
         const people = await tx.execute<{ id: string }>(
-          sql`INSERT INTO core.person(given_names,family_names) VALUES(${input.givenNames},${input.familyNames}) RETURNING id`,
+          sql`INSERT INTO core.person(given_names,family_names,identity_doc_type,identity_doc_number) VALUES(${input.givenNames},${input.familyNames},${CI_DOCUMENT_TYPE},${input.identityDocNumber}) RETURNING id`,
         );
         const accounts = await tx.execute<{ id: string }>(
           sql`INSERT INTO iam.account(person_id,email,account_status,auth_method) VALUES(${people.rows[0].id}::uuid,${input.email},'invited','local') RETURNING id`,

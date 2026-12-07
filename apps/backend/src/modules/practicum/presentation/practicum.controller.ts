@@ -26,6 +26,7 @@ import type {
   NewPlacement,
   NewTask,
   PageQuery,
+  PlacementQuery,
   PlacementChange,
   StartTimer,
   ResumeEntry,
@@ -39,6 +40,7 @@ import {
   parseEntryChange,
   parseEmpty,
   parsePage,
+  parsePlacementPage,
   parsePlacement,
   parsePlacementChange,
   parseStartTimer,
@@ -83,7 +85,7 @@ export class PracticumController {
     @CurrentUser() user: PublicIdentity,
     @CurrentSession() session: PublicSession,
     @Req() request: Request,
-    @Query(new PracticumInputPipe(parsePage)) page: PageQuery,
+    @Query(new PracticumInputPipe(parsePlacementPage)) page: PlacementQuery,
   ) {
     return this.placements.directory(
       identityActor(user, session, request),
@@ -105,7 +107,7 @@ export class PracticumController {
     @CurrentUser() user: PublicIdentity,
     @CurrentSession() session: PublicSession,
     @Req() request: Request,
-    @Query(new PracticumInputPipe(parsePage)) page: PageQuery,
+    @Query(new PracticumInputPipe(parsePlacementPage)) page: PlacementQuery,
   ) {
     return this.placements.list(identityActor(user, session, request), page);
   }

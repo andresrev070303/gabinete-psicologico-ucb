@@ -55,6 +55,7 @@ describe('Identity field error contract', () => {
       ),
     ).toMatchObject({
       fieldErrors: {
+        identityDocNumber: 'required',
         givenNames: 'required',
         familyNames: 'required',
         email: 'invalid_email',
@@ -68,6 +69,7 @@ describe('Identity field error contract', () => {
           givenNames: 'Test',
           familyNames: 'User',
           email: 'bad',
+          identityDocNumber: '1234567',
           roleCodes: ['psychologist'],
         }),
       ),
@@ -81,6 +83,7 @@ describe('Identity field error contract', () => {
           givenNames: 'Test',
           familyNames: 'User',
           email: 'a@example.test',
+          identityDocNumber: '1234567',
           roleCodes: [],
         }),
       ),

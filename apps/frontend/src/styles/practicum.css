@@ -94,6 +94,7 @@
 }
 .practice-pagination {
   margin-top: 20px;
+  justify-content: flex-end;
 }
 .practice-view-switch button[aria-pressed='true'] {
   background: var(--color-navy);

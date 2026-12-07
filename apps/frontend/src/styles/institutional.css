@@ -20,17 +20,8 @@
   color: var(--color-muted);
 }
 .institutional-list-panel {
-  padding: 1.5rem;
   min-width: 0;
 }
-.institutional-search {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  gap: 0.75rem;
-  align-items: end;
-  margin-bottom: 1.5rem;
-}
-.institutional-search label,
 .institutional-dialog label {
   display: grid;
   gap: 0.4rem;
@@ -38,7 +29,6 @@
   font-weight: 600;
   color: var(--color-navy);
 }
-.institutional-search input,
 .institutional-dialog input:not([type='checkbox']),
 .institutional-dialog select,
 .institutional-dialog textarea {
@@ -56,8 +46,7 @@
 }
 .institutional-dialog input:focus-visible,
 .institutional-dialog select:focus-visible,
-.institutional-dialog textarea:focus-visible,
-.institutional-search :focus-visible {
+.institutional-dialog textarea:focus-visible {
   outline: 2px solid var(--color-navy);
   outline-offset: 2px;
 }
@@ -78,14 +67,8 @@
 .institutional-table {
   width: 100%;
   border-collapse: collapse;
-  font-size: 0.9rem;
+  font-size: 0.85rem;
   text-align: left;
-}
-.institutional-table caption {
-  text-align: left;
-  font-weight: 600;
-  margin-bottom: 0.75rem;
-  color: var(--color-navy);
 }
 .institutional-table th {
   font-weight: 600;
@@ -94,7 +77,7 @@
 }
 .institutional-table th,
 .institutional-table td {
-  padding: 1rem 0.75rem;
+  padding: 12px 13px;
   border-bottom: 1px solid var(--color-border);
   vertical-align: middle;
 }

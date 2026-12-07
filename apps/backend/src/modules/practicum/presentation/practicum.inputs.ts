@@ -5,6 +5,7 @@ import type {
   NewPlacement,
   NewTask,
   PageQuery,
+  PlacementQuery,
   PlacementChange,
   StartTimer,
   ResumeEntry,
@@ -199,6 +200,21 @@ export const parsePage = (value: unknown): PageQuery => {
   return {
     cursor: typeof input.cursor === 'string' ? input.cursor : null,
     limit,
+  };
+};
+export const parsePlacementPage = (value: unknown): PlacementQuery => {
+  const { search, ...page } = record(value, ['cursor', 'limit', 'search']);
+  const query = search === undefined ? '' : text(search, 0, 120);
+  if (
+    Array.from(query).some(
+      (character) =>
+        character.charCodeAt(0) < 32 || character.charCodeAt(0) === 127,
+    )
+  )
+    throw new Error('Invalid search.');
+  return {
+    ...parsePage(page),
+    search: query.normalize('NFC').replace(/\s+/gu, ' '),
   };
 };
 export class PracticumInputPipe<T> implements PipeTransform<unknown, T> {

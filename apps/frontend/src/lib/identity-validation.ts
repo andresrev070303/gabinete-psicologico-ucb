@@ -16,6 +16,8 @@ const identityFields = [
   'givenNames',
   'familyNames',
   'roleCodes',
+  'identityDocNumber',
+  'identityDocComplement',
 ] as const;
 export type IdentityField = (typeof identityFields)[number];
 export type FieldErrors = Partial<Record<IdentityField, string>>;
@@ -29,6 +31,8 @@ const requiredMessages: Readonly<Record<IdentityField, string>> = {
   newPassword: 'La nueva contraseña es obligatoria.',
   confirmation: 'La confirmación de contraseña es obligatoria.',
   roleCodes: 'Selecciona un rol operativo.',
+  identityDocNumber: 'El CI es obligatorio.',
+  identityDocComplement: 'Completa el complemento.',
 };
 
 const messages: Readonly<Record<string, string>> = {
@@ -37,6 +41,12 @@ const messages: Readonly<Record<string, string>> = {
   invalid_name: 'Usa solo letras, espacios, guiones o apóstrofos.',
   name_too_long: 'El nombre no debe superar 160 caracteres.',
   invalid_role: 'Selecciona un rol operativo.',
+  invalid_identity_document:
+    'Ingresa el número de CI y, si corresponde, su complemento separado por un guion.',
+  identity_document_too_long: 'El CI no debe superar 60 caracteres.',
+  invalid_identity_document_number: 'Ingresa solo números en el CI.',
+  invalid_identity_document_complement:
+    'El complemento debe contener solo letras y números.',
   password_too_short: PASSWORD_MINIMUM_ERROR,
   password_composition: PASSWORD_COMPOSITION_ERROR,
   password_too_long: 'La contraseña es demasiado larga.',
@@ -80,6 +90,48 @@ export function hasFieldErrors(fields: FieldErrors): boolean {
 
 export function normalizeEmail(value: string): string {
   return value.trim().toLowerCase();
+}
+
+export function normalizeIdentityDocument(value: string): string {
+  return value.trim().toUpperCase();
+}
+
+export function combineIdentityDocument(
+  number: string,
+  complement: string,
+): string {
+  const suffix = complement.trim();
+  return normalizeIdentityDocument(
+    `${number.trim()}${suffix ? `-${suffix}` : ''}`,
+  );
+}
+
+export function getIdentityDocumentNumberError(
+  value: string,
+): string | undefined {
+  if (!value.trim()) return requiredMessages.identityDocNumber;
+  if (hasControls(value) || !/^[0-9]+$/u.test(value.trim()))
+    return messages.invalid_identity_document_number;
+  return getIdentityDocumentError(value);
+}
+
+export function getIdentityDocumentComplementError(
+  value: string,
+): string | undefined {
+  if (!value.trim()) return undefined;
+  if (value.trim().length > 60) return messages.identity_document_too_long;
+  if (hasControls(value) || !/^[A-Za-z0-9]+$/u.test(value.trim()))
+    return messages.invalid_identity_document_complement;
+  return undefined;
+}
+
+export function getIdentityDocumentError(value: string): string | undefined {
+  const document = value.trim();
+  if (!document) return requiredMessages.identityDocNumber;
+  if (document.length > 60) return messages.identity_document_too_long;
+  if (hasControls(value) || !/^[0-9]+(?:-[A-Za-z0-9]+)?$/u.test(document))
+    return messages.invalid_identity_document;
+  return undefined;
 }
 
 const hasControls = (value: string) =>

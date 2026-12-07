@@ -7,6 +7,7 @@ import type {
   NewTask,
   PageQuery,
   Placement,
+  PlacementQuery,
   PlacementChange,
   PracticeTask,
   PracticumCatalog,
@@ -29,6 +30,7 @@ import {
   placementCursor,
   placementJoins,
   placementOrderName,
+  placementSearch,
   placementScope,
   taskColumns,
   uuidCursor,
@@ -70,7 +72,7 @@ export class PostgresPracticumUnitOfWork implements PracticumUnitOfWork {
     if (!result.rows[0]) throw new PracticumError('not_found');
     return this.placement(result.rows[0].id);
   }
-  async directory(query: PageQuery) {
+  async directory(query: PlacementQuery) {
     const cursor = placementCursor(query.cursor);
     const rows = (
       await this.tx.execute<
@@ -84,7 +86,8 @@ export class PostgresPracticumUnitOfWork implements PracticumUnitOfWork {
       FROM iam.account a JOIN core.person person ON person.id=a.person_id LEFT JOIN practicum.placement p ON p.student_person_id=person.id
       WHERE (p.id IS NOT NULL OR (a.account_status='active' AND person.active AND EXISTS(SELECT 1 FROM iam.account_role ar JOIN iam.role r ON r.id=ar.role_id
         WHERE ar.account_id=a.id AND ar.revoked_at IS NULL AND r.active AND r.code IN ('assistant','degree_student'))))
-      ${cursor ? sql`AND (${placementOrderName},a.id)>(${cursor.sortName}::text COLLATE "C",${cursor.id}::uuid)` : sql``}
+      AND ${placementSearch(query.search)}
+      ${cursor ? sql`AND (${placementOrderName},a.id)>(${cursor.sortName}::text COLLATE pg_catalog."es-x-icu",${cursor.id}::uuid)` : sql``}
       ORDER BY ${placementOrderName},a.id LIMIT ${query.limit + 1}`)
     ).rows;
     const page = rows.slice(0, query.limit);
@@ -102,14 +105,15 @@ export class PostgresPracticumUnitOfWork implements PracticumUnitOfWork {
           : null,
     };
   }
-  async listPlacements(query: PageQuery, onlyOwn = false) {
+  async listPlacements(query: PlacementQuery, onlyOwn = false) {
     const cursor = placementCursor(query.cursor);
     const rows = (
       await this.tx.execute<
         Placement & { sortName: string }
       >(sql`SELECT ${placementColumns},${placementOrderName} AS "sortName" FROM ${placementJoins} WHERE ${placementScope(this.identity)}
       ${onlyOwn ? sql`AND a.id=${this.identity.accountId}::uuid` : sql``}
-       ${cursor ? sql`AND (${placementOrderName},p.id)>(${cursor.sortName}::text COLLATE "C",${cursor.id}::uuid)` : sql``}
+      AND ${placementSearch(query.search)}
+       ${cursor ? sql`AND (${placementOrderName},p.id)>(${cursor.sortName}::text COLLATE pg_catalog."es-x-icu",${cursor.id}::uuid)` : sql``}
        ORDER BY ${placementOrderName},p.id ASC LIMIT ${query.limit + 1}`)
     ).rows;
     const page = rows.slice(0, query.limit);

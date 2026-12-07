@@ -48,9 +48,10 @@ export function scope(identity: InstitutionalIdentity & { accountId: string }) {
     ? sql`true`
     : sql`EXISTS(SELECT 1 FROM projects.institutional_team team WHERE team.account_id=${identity.accountId}::uuid AND team.removed_at IS NULL AND ((r.kind='activity' AND team.activity_id=r.id) OR (r.kind='agreement' AND team.agreement_id=r.id) OR (r.kind='project' AND team.project_id=r.id)))`;
 }
+export const recordOrderTitle = sql`lower(r.title COLLATE pg_catalog."es-x-icu")`;
 export function cursorValue(
   cursor: string | null,
-): { id: string; kind: RecordKind; createdAt: string } | null {
+): { id: string; kind: RecordKind; sortTitle: string } | null {
   if (!cursor) return null;
   try {
     const value: unknown = JSON.parse(
@@ -61,18 +62,18 @@ export function cursorValue(
       typeof value !== 'object' ||
       !('id' in value) ||
       !('kind' in value) ||
-      !('createdAt' in value) ||
+      !('sortTitle' in value) ||
       typeof value.id !== 'string' ||
       !/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/iu.test(value.id) ||
       !['activity', 'agreement', 'project'].includes(String(value.kind)) ||
-      typeof value.createdAt !== 'string' ||
-      !Number.isFinite(Date.parse(value.createdAt))
+      typeof value.sortTitle !== 'string' ||
+      value.sortTitle.length > 1000
     )
       throw Error();
     return {
       id: value.id,
       kind: value.kind as RecordKind,
-      createdAt: value.createdAt,
+      sortTitle: value.sortTitle,
     };
   } catch {
     throw new InstitutionalError('invalid_input');

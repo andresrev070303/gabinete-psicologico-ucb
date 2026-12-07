@@ -26,6 +26,7 @@ import {
   recordJoins,
   scope,
   cursorValue,
+  recordOrderTitle,
 } from './institutional.queries.js';
 
 export class PostgresInstitutionalUnitOfWork implements InstitutionalUnitOfWork {
@@ -37,29 +38,29 @@ export class PostgresInstitutionalUnitOfWork implements InstitutionalUnitOfWork 
   ) {}
   async list(query: ListQuery) {
     const cursor = cursorValue(query.cursor);
-    const pattern = `%${query.search.replaceAll('\\', '\\\\').replaceAll('%', '\\%').replaceAll('_', '\\_')}%`;
     const rows = (
-      await this.tx
-        .execute<RecordSummary>(sql`WITH records AS (${recordRows}) SELECT ${recordColumns} FROM ${recordJoins} WHERE r.deleted_at IS NULL AND ${scope(this.identity)}
+      await this.tx.execute<
+        RecordSummary & { sortTitle: string }
+      >(sql`WITH records AS (${recordRows}) SELECT ${recordColumns},${recordOrderTitle} AS "sortTitle" FROM ${recordJoins} WHERE r.deleted_at IS NULL AND ${scope(this.identity)}
       ${query.type ? sql`AND r.type=${query.type}` : sql``}
       ${query.status ? sql`AND r.status=${query.status}` : sql``}
-      ${query.search ? sql`AND (r.title ILIKE ${pattern} OR i.name ILIKE ${pattern})` : sql``}
+      ${query.search ? sql`AND (strpos(lower(r.title COLLATE pg_catalog."und-x-icu"),lower(${query.search}::text COLLATE pg_catalog."und-x-icu"))>0 OR strpos(lower(i.name COLLATE pg_catalog."und-x-icu"),lower(${query.search}::text COLLATE pg_catalog."und-x-icu"))>0)` : sql``}
       ${query.from ? sql`AND (r."endsAt" IS NULL OR (CASE WHEN r.kind='activity' THEN (r."endsAt"::timestamptz AT TIME ZONE 'America/La_Paz')::date ELSE r."endsAt"::date END)>=${query.from}::date)` : sql``}
       ${query.to ? sql`AND (CASE WHEN r.kind='activity' THEN (r."startsAt"::timestamptz AT TIME ZONE 'America/La_Paz')::date ELSE r."startsAt"::date END)<=${query.to}::date` : sql``}
-      ${cursor ? sql`AND (r."createdAt"::timestamptz,r.id,r.kind)<(${cursor.createdAt}::timestamptz,${cursor.id}::uuid,${cursor.kind}::text)` : sql``}
-      ORDER BY r."createdAt"::timestamptz DESC,r.id DESC,r.kind DESC LIMIT ${query.limit + 1}`)
+      ${cursor ? sql`AND (${recordOrderTitle},r.id,r.kind)>(${cursor.sortTitle}::text COLLATE pg_catalog."es-x-icu",${cursor.id}::uuid,${cursor.kind}::text)` : sql``}
+      ORDER BY ${recordOrderTitle},r.id,r.kind LIMIT ${query.limit + 1}`)
     ).rows;
     const items = rows.slice(0, query.limit),
       last = items.at(-1);
     return {
-      items,
+      items: items.map(({ sortTitle: _sortTitle, ...record }) => record),
       nextCursor:
         rows.length > query.limit && last
           ? Buffer.from(
               JSON.stringify({
                 id: last.id,
                 kind: last.kind,
-                createdAt: last.createdAt,
+                sortTitle: last.sortTitle,
               }),
             ).toString('base64url')
           : null,
@@ -80,14 +81,14 @@ export class PostgresInstitutionalUnitOfWork implements InstitutionalUnitOfWork 
     const team = (
       await this.tx
         .execute<TeamMember>(sql`SELECT a.id AS "accountId",concat_ws(' ',p.given_names,p.family_names) AS name,ARRAY(SELECT role.code FROM iam.account_role ar JOIN iam.role role ON role.id=ar.role_id WHERE ar.account_id=a.id AND ar.revoked_at IS NULL AND role.active) AS roles
-      FROM projects.institutional_team team JOIN iam.account a ON a.id=team.account_id JOIN core.person p ON p.id=a.person_id WHERE team.${memberColumn}=${key.id}::uuid AND team.removed_at IS NULL ORDER BY lower(p.family_names),lower(p.given_names),a.id`)
+      FROM projects.institutional_team team JOIN iam.account a ON a.id=team.account_id JOIN core.person p ON p.id=a.person_id WHERE team.${memberColumn}=${key.id}::uuid AND team.removed_at IS NULL ORDER BY lower(concat_ws(' ',p.given_names,p.family_names) COLLATE pg_catalog."es-x-icu"),a.id`)
     ).rows;
     const related =
       key.kind === 'activity'
         ? []
         : (
             await this.tx.execute<RecordSummary>(
-              sql`WITH records AS (${recordRows}) SELECT ${recordColumns} FROM ${recordJoins} WHERE r.kind='activity' AND r.deleted_at IS NULL AND ${key.kind === 'project' ? sql`r."projectId"=${key.id}::uuid` : sql`r."agreementId"=${key.id}::uuid`} AND ${scope(this.identity)} ORDER BY r."startsAt"::timestamptz DESC,r.id DESC LIMIT 100`,
+              sql`WITH records AS (${recordRows}) SELECT ${recordColumns} FROM ${recordJoins} WHERE r.kind='activity' AND r.deleted_at IS NULL AND ${key.kind === 'project' ? sql`r."projectId"=${key.id}::uuid` : sql`r."agreementId"=${key.id}::uuid`} AND ${scope(this.identity)} ORDER BY ${recordOrderTitle},r.id LIMIT 100`,
             )
           ).rows;
     return { record, team, related };
@@ -95,17 +96,17 @@ export class PostgresInstitutionalUnitOfWork implements InstitutionalUnitOfWork 
   async catalog() {
     const institutions = (
       await this.tx.execute<InstitutionOption>(
-        sql`SELECT id,name,kind FROM core.institution WHERE active ORDER BY lower(name),id`,
+        sql`SELECT id,name,kind FROM core.institution WHERE active ORDER BY lower(name COLLATE pg_catalog."es-x-icu"),id`,
       )
     ).rows;
     const people = (
       await this.tx.execute<TeamMember>(
-        sql`SELECT a.id AS "accountId",concat_ws(' ',p.given_names,p.family_names) AS name,ARRAY(SELECT r.code FROM iam.account_role ar JOIN iam.role r ON r.id=ar.role_id WHERE ar.account_id=a.id AND ar.revoked_at IS NULL AND r.active) AS roles FROM iam.account a JOIN core.person p ON p.id=a.person_id WHERE a.account_status='active' AND p.active AND EXISTS(SELECT 1 FROM iam.account_role ar JOIN iam.role r ON r.id=ar.role_id WHERE ar.account_id=a.id AND ar.revoked_at IS NULL AND r.active AND r.code IN ('director','psychologist','assistant','degree_student')) ORDER BY lower(p.family_names),lower(p.given_names),a.id`,
+        sql`SELECT a.id AS "accountId",concat_ws(' ',p.given_names,p.family_names) AS name,ARRAY(SELECT r.code FROM iam.account_role ar JOIN iam.role r ON r.id=ar.role_id WHERE ar.account_id=a.id AND ar.revoked_at IS NULL AND r.active) AS roles FROM iam.account a JOIN core.person p ON p.id=a.person_id WHERE a.account_status='active' AND p.active AND EXISTS(SELECT 1 FROM iam.account_role ar JOIN iam.role r ON r.id=ar.role_id WHERE ar.account_id=a.id AND ar.revoked_at IS NULL AND r.active AND r.code IN ('director','psychologist','assistant','degree_student')) ORDER BY lower(concat_ws(' ',p.given_names,p.family_names) COLLATE pg_catalog."es-x-icu"),a.id`,
       )
     ).rows;
     const options = (
       await this.tx.execute<RecordSummary>(
-        sql`WITH records AS (${recordRows}) SELECT ${recordColumns} FROM ${recordJoins} WHERE r.kind IN ('project','agreement') AND r.deleted_at IS NULL ORDER BY lower(r.title),r.id`,
+        sql`WITH records AS (${recordRows}) SELECT ${recordColumns} FROM ${recordJoins} WHERE r.kind IN ('project','agreement') AND r.deleted_at IS NULL ORDER BY ${recordOrderTitle},r.id`,
       )
     ).rows;
     return {

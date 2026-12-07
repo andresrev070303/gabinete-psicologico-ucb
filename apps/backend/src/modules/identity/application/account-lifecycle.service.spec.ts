@@ -28,6 +28,7 @@ describe('AccountLifecycleService delivery boundary', () => {
         { accountId: 'actor', authSessionId: 'session', requestId: 'request' },
         {
           givenNames: 'Test',
+          identityDocNumber: '1234567',
           familyNames: 'User',
           email: 'user@example.test',
           roleCodes: ['psychologist'],
@@ -57,6 +58,7 @@ describe('AccountLifecycleService delivery boundary', () => {
         { accountId: 'a', authSessionId: 's', requestId: 'r' },
         {
           givenNames: 'A',
+          identityDocNumber: '1234567',
           familyNames: 'B',
           email: 'a@example.test',
           roleCodes: ['assistant'],

@@ -6,7 +6,11 @@ import type {
 } from '../application/account-management.contracts.js';
 import {
   normalizeIdentityEmail,
+  normalizeIdentityDocument,
+  normalizeIdentityDocumentNumber,
+  normalizeIdentityDocumentComplement,
   normalizeIdentityName,
+  hasControlCharacters,
   validateNewPassword,
 } from '../domain/identity-input.js';
 import { validateIdentityInput } from './identity-input-validation.js';
@@ -30,13 +34,33 @@ export class InviteDirectorPipe implements PipeTransform<
   InviteDirectorInput
 > {
   transform(value: unknown): InviteDirectorInput {
-    const input = fields(value, ['givenNames', 'familyNames', 'email']);
-    return validateIdentityInput({
-      givenNames: () => normalizeIdentityName(input.givenNames, 'givenNames'),
-      familyNames: () =>
-        normalizeIdentityName(input.familyNames, 'familyNames'),
-      email: () => normalizeIdentityEmail(input.email),
-    });
+    const input = fields(value, [
+      'givenNames',
+      'familyNames',
+      'email',
+      'identityDocNumber',
+      'identityDocComplement',
+    ]);
+    const { identityDocNumber, identityDocComplement, ...identity } =
+      validateIdentityInput({
+        identityDocNumber: () =>
+          normalizeIdentityDocumentNumber(input.identityDocNumber),
+        identityDocComplement: () =>
+          normalizeIdentityDocumentComplement(input.identityDocComplement),
+        givenNames: () => normalizeIdentityName(input.givenNames, 'givenNames'),
+        familyNames: () =>
+          normalizeIdentityName(input.familyNames, 'familyNames'),
+        email: () => normalizeIdentityEmail(input.email),
+      });
+    return {
+      ...identity,
+      ...validateIdentityInput({
+        identityDocNumber: () =>
+          normalizeIdentityDocument(
+            `${identityDocNumber}${identityDocComplement ? `-${identityDocComplement}` : ''}`,
+          ),
+      }),
+    };
   }
 }
 @Injectable()
@@ -63,12 +87,13 @@ export class ActivateAccountPipe implements PipeTransform<
 @Injectable()
 export class AccountPagePipe implements PipeTransform<
   unknown,
-  { page: number; pageSize: number }
+  { page: number; pageSize: number; search?: string }
 > {
   transform(value: unknown) {
-    const input = fields(value, ['page', 'pageSize']);
+    const input = fields(value, ['page', 'pageSize', 'search']);
     const page = input.page ?? '1';
     const pageSize = input.pageSize ?? '20';
+    const search = input.search === undefined ? '' : input.search;
     if (
       typeof page !== 'string' ||
       typeof pageSize !== 'string' ||
@@ -77,6 +102,20 @@ export class AccountPagePipe implements PipeTransform<
       Number(pageSize) > 100
     )
       throw new BadRequestException('Invalid pagination.');
-    return { page: Number(page), pageSize: Number(pageSize) };
+    if (
+      typeof search !== 'string' ||
+      search.length > 120 ||
+      hasControlCharacters(search)
+    )
+      throw new BadRequestException('Invalid account search.');
+    const normalizedSearch = search
+      .normalize('NFC')
+      .trim()
+      .replace(/\s+/gu, ' ');
+    return {
+      page: Number(page),
+      pageSize: Number(pageSize),
+      ...(normalizedSearch ? { search: normalizedSearch } : {}),
+    };
   }
 }

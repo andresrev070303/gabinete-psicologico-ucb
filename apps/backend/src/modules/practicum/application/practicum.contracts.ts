@@ -13,6 +13,7 @@ export type Page<T> = Readonly<{
   nextCursor: string | null;
 }>;
 export type PageQuery = Readonly<{ cursor: string | null; limit: number }>;
+export type PlacementQuery = PageQuery & Readonly<{ search?: string }>;
 export type AccountOption = Readonly<{
   id: string;
   name: string;
@@ -127,8 +128,11 @@ export interface PracticumUnitOfWork {
   catalog(): Promise<PracticumCatalog>;
   assertEligibleStudent(id: string): Promise<void>;
   ensurePlacement(studentAccountId: string): Promise<Placement>;
-  directory(query: PageQuery): Promise<Page<Practitioner>>;
-  listPlacements(query: PageQuery, onlyOwn?: boolean): Promise<Page<Placement>>;
+  directory(query: PlacementQuery): Promise<Page<Practitioner>>;
+  listPlacements(
+    query: PlacementQuery,
+    onlyOwn?: boolean,
+  ): Promise<Page<Placement>>;
   placement(id: string, lock?: boolean): Promise<Placement>;
   updatePlacement(id: string, input: PlacementChange): Promise<Placement>;
   tasks(placementId: string, query: PageQuery): Promise<Page<PracticeTask>>;

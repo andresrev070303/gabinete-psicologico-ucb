@@ -3,6 +3,7 @@ import {
   PracticumInputPipe,
   parseStopTimer,
   parsePage,
+  parsePlacementPage,
   parseEntryChange,
   parsePlacement,
   parsePlacementChange,
@@ -11,6 +12,17 @@ import {
 } from './practicum.inputs.js';
 const id = '947043ea-4695-4a4e-a06b-e602cedd26e1';
 describe('Practice request validation', () => {
+  it('normalizes bounded directory searches and rejects non-text or forged filters', () => {
+    expect(
+      parsePlacementPage({ search: '  A\u0301lvaro   Pérez  ', limit: '2' }),
+    ).toEqual({ cursor: null, limit: 2, search: 'Álvaro Pérez' });
+    for (const search of [['Ana'], {}, 'x'.repeat(121), 'Ana\u0000Pérez'])
+      expect(() => parsePlacementPage({ search })).toThrow();
+    expect(() =>
+      parsePlacementPage({ search: 'Ana', supervisorAccountId: id }),
+    ).toThrow();
+    expect(() => parsePage({ search: 'Ana' })).toThrow();
+  });
   it('rejects client-supplied authorship and approval fields', () => {
     const pipe = new PracticumInputPipe(parseStopTimer);
     expect(() =>

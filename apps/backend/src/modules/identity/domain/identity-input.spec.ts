@@ -1,5 +1,6 @@
 import {
   normalizeIdentityEmail,
+  normalizeIdentityDocument,
   normalizeIdentityName,
   validateCurrentPassword,
   validateNewPassword,
@@ -7,6 +8,36 @@ import {
 import { IdentityInputError } from './identity-input-error.js';
 
 describe('Identity input rules', () => {
+  it.each([
+    [' 00123456-1a ', '00123456-1A'],
+    ['1234567', '1234567'],
+    ['1'.repeat(60), '1'.repeat(60)],
+  ])(
+    'normalizes document numbers without losing leading zeros',
+    (input, expected) => {
+      expect(normalizeIdentityDocument(input)).toBe(expected);
+    },
+  );
+  it.each([
+    [undefined, 'required'],
+    ['', 'required'],
+    [' ', 'required'],
+    [1234567, 'required'],
+    ['123 456', 'invalid_identity_document'],
+    ['123-', 'invalid_identity_document'],
+    ['123-A-B', 'invalid_identity_document'],
+    ['abc', 'invalid_identity_document'],
+    ['\t1234567', 'invalid_identity_document'],
+    ['123-ñ', 'invalid_identity_document'],
+    ['1'.repeat(61), 'identity_document_too_long'],
+  ])('rejects missing or malformed document numbers', (input, code) => {
+    try {
+      normalizeIdentityDocument(input);
+      expect.unreachable();
+    } catch (error) {
+      expect(error).toMatchObject({ code });
+    }
+  });
   it.each([
     ['  Mari\u0301a   José  ', 'María José'],
     [' de  la Cruz ', 'de la Cruz'],

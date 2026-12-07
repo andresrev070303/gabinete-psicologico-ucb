@@ -68,6 +68,10 @@ describe('Operational access screens', () => {
     );
     render(<AccountsPanel identity={director} />);
     await screen.findByText('No hay cuentas disponibles para tu perfil.');
+    fireEvent.click(screen.getByRole('button', { name: 'Nuevo usuario' }));
+    fireEvent.change(screen.getByLabelText('CI'), {
+      target: { value: '1234567' },
+    });
     fireEvent.change(screen.getByLabelText('Nombres'), {
       target: { value: 'Test' },
     });

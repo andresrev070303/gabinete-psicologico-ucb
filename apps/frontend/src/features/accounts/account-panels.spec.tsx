@@ -1,10 +1,12 @@
 // @vitest-environment happy-dom
 import {
+  act,
   cleanup,
   fireEvent,
   render,
   screen,
   waitFor,
+  within,
 } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ActivationPanel } from './ActivationPanel';
@@ -128,6 +130,79 @@ describe('Account management panels', () => {
     });
   });
 
+  it('keeps the list visible and opens a fresh invitation from the toolbar, restoring focus on dismissal', async () => {
+    fetchMock.mockResolvedValueOnce(Response.json(page));
+    render(<AccountsPanel identity={administrator} />);
+    await screen.findByText('Test Candidate');
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(screen.queryByLabelText('Nombres')).toBeNull();
+    const trigger = screen.getByRole('button', { name: 'Nuevo usuario' });
+
+    for (const dismiss of ['Cancelar', 'Cerrar nuevo usuario', 'Escape']) {
+      trigger.focus();
+      fireEvent.click(trigger);
+      const dialog = screen.getByRole('dialog', { name: 'Nuevo usuario' });
+      expect(within(dialog).queryByRole('alert')).toBeNull();
+      const names = within(dialog).getByLabelText<HTMLInputElement>('Nombres');
+      expect(names.value).toBe('');
+      expect(document.activeElement).toBe(names);
+      fireEvent.change(names, { target: { value: 'Ana2' } });
+      fireEvent.submit(within(dialog).getByRole('form'));
+      expect(within(dialog).getAllByRole('alert').length).toBeGreaterThan(0);
+
+      if (dismiss === 'Escape')
+        fireEvent(dialog, new Event('cancel', { cancelable: true }));
+      else
+        fireEvent.click(within(dialog).getByRole('button', { name: dismiss }));
+      expect(screen.queryByRole('dialog')).toBeNull();
+      expect(document.activeElement).toBe(trigger);
+    }
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps a pending invitation open and reports request errors inside the modal without losing the input', async () => {
+    let finishInvitation!: (response: Response) => void;
+    fetchMock.mockResolvedValueOnce(Response.json(page));
+    fetchMock.mockImplementationOnce(
+      () =>
+        new Promise<Response>((resolve) => {
+          finishInvitation = resolve;
+        }),
+    );
+    render(<AccountsPanel identity={administrator} />);
+    await screen.findByText('Test Candidate');
+    fireEvent.click(screen.getByRole('button', { name: 'Nuevo usuario' }));
+    const dialog = screen.getByRole('dialog', { name: 'Nuevo usuario' });
+    const fields = within(dialog);
+    for (const [label, value] of [
+      ['Nombres', 'Ana'],
+      ['Apellidos', 'Pérez'],
+      ['CI', '1234567'],
+      ['Correo electrónico', 'ana@example.test'],
+    ])
+      fireEvent.change(fields.getByLabelText(label), { target: { value } });
+    fireEvent.submit(fields.getByRole('form'));
+    expect(
+      fields.getByRole<HTMLButtonElement>('button', { name: 'Cancelar' })
+        .disabled,
+    ).toBe(true);
+    fireEvent(dialog, new Event('cancel', { cancelable: true }));
+    expect(screen.getByRole('dialog')).toBe(dialog);
+
+    finishInvitation(new Response(null, { status: 503 }));
+    expect((await fields.findByRole('alert')).textContent).toBeTruthy();
+    expect(fields.getByLabelText<HTMLInputElement>('Nombres').value).toBe(
+      'Ana',
+    );
+    expect(
+      fields.getByLabelText<HTMLInputElement>('Correo electrónico').value,
+    ).toBe('ana@example.test');
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    fireEvent.click(fields.getByRole('button', { name: 'Cancelar' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Nuevo usuario' }));
+    expect(within(screen.getByRole('dialog')).queryByRole('alert')).toBeNull();
+  });
+
   it('normalizes invitation email and associates a duplicate with its field', async () => {
     fetchMock.mockResolvedValueOnce(
       Response.json({ items: [], page: 1, pageSize: 20, total: 0 }),
@@ -137,6 +212,7 @@ describe('Account management panels', () => {
     );
     render(<AccountsPanel identity={administrator} />);
     await screen.findByText('No hay cuentas disponibles para tu perfil.');
+    fireEvent.click(screen.getByRole('button', { name: 'Nuevo usuario' }));
     fireEvent.change(screen.getByLabelText('Nombres'), {
       target: { value: 'Test' },
     });
@@ -145,6 +221,9 @@ describe('Account management panels', () => {
     });
     fireEvent.change(screen.getByLabelText('Correo electrónico'), {
       target: { value: ' Candidate@EXAMPLE.TEST ' },
+    });
+    fireEvent.change(screen.getByLabelText('CI'), {
+      target: { value: '1234567' },
     });
     fireEvent.submit(
       screen.getByRole('form', { name: 'Invitar candidato a Director' }),
@@ -155,15 +234,13 @@ describe('Account management panels', () => {
     expect(JSON.parse(fetchMock.mock.calls[1]![1]!.body as string).email).toBe(
       'candidate@example.test',
     );
-    expect(
-      screen
-        .getByLabelText('Correo electrónico')
-        .getAttribute('aria-describedby'),
-    ).toBe('invite-email-error');
     const email = screen.getByLabelText('Correo electrónico');
     const field = email.closest('.form-field');
     const error = screen.getByRole('alert');
     expect(field?.contains(error)).toBe(true);
+    expect(
+      document.getElementById(email.getAttribute('aria-describedby')!),
+    ).toBe(error);
     expect(
       email.compareDocumentPosition(error) & Node.DOCUMENT_POSITION_FOLLOWING,
     ).not.toBe(0);
@@ -175,12 +252,14 @@ describe('Account management panels', () => {
     );
     render(<AccountsPanel identity={administrator} />);
     await screen.findByText('No hay cuentas disponibles para tu perfil.');
+    fireEvent.click(screen.getByRole('button', { name: 'Nuevo usuario' }));
     fireEvent.submit(
       screen.getByRole('form', { name: 'Invitar candidato a Director' }),
     );
     for (const [label, message] of [
       ['Nombres', 'Los nombres son obligatorios.'],
       ['Apellidos', 'Los apellidos son obligatorios.'],
+      ['CI', 'El CI es obligatorio.'],
       ['Correo electrónico', 'El correo electrónico es obligatorio.'],
     ]) {
       const input = screen.getByLabelText<HTMLInputElement>(label);
@@ -191,11 +270,62 @@ describe('Account management panels', () => {
           ?.getAttribute('aria-hidden'),
       ).toBe('true');
       expect(
-        document.getElementById(input.getAttribute('aria-describedby')!)
-          ?.textContent,
-      ).toBe(message);
+        input
+          .getAttribute('aria-describedby')
+          ?.split(/\s+/u)
+          .some((id) => document.getElementById(id)?.textContent === message),
+      ).toBe(true);
     }
     expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+  it('validates CI before sending and places a duplicate document error below its input', async () => {
+    fetchMock.mockResolvedValueOnce(Response.json(page));
+    fetchMock.mockResolvedValueOnce(
+      Response.json({ code: 'identity_document_conflict' }, { status: 409 }),
+    );
+    render(<AccountsPanel identity={administrator} />);
+    await screen.findByText('Test Candidate');
+    fireEvent.click(screen.getByRole('button', { name: 'Nuevo usuario' }));
+    for (const [label, value] of [
+      ['Nombres', 'Ana'],
+      ['Apellidos', 'Pérez'],
+      ['Correo electrónico', 'ana@example.test'],
+      ['CI', 'abc'],
+    ])
+      fireEvent.change(screen.getByLabelText(label), { target: { value } });
+    const form = screen.getByRole('form', {
+      name: 'Invitar candidato a Director',
+    });
+    fireEvent.submit(form);
+    expect(screen.getByRole('alert').textContent).toContain('solo números');
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    const document = screen.getByLabelText<HTMLInputElement>('CI');
+    fireEvent.change(document, { target: { value: ' 00123456 ' } });
+    const complement = screen.getByLabelText<HTMLInputElement>(
+      'Complemento (opcional)',
+    );
+    expect(complement.required).toBe(false);
+    fireEvent.change(complement, { target: { value: '1@' } });
+    fireEvent.submit(form);
+    expect(screen.getByRole('alert').textContent).toContain(
+      'solo letras y números',
+    );
+    expect(document.getAttribute('aria-invalid')).toBe('false');
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    fireEvent.change(complement, { target: { value: ' 1a ' } });
+    fireEvent.submit(form);
+    const error = await screen.findByRole('alert');
+    expect(error.textContent).toBe('Ya existe una persona con este CI.');
+    expect(document.closest('.form-field')?.contains(error)).toBe(true);
+    expect(document.getAttribute('aria-invalid')).toBe('true');
+    expect(
+      JSON.parse(fetchMock.mock.calls[1]![1]!.body as string).identityDocNumber,
+    ).toBe('00123456');
+    expect(
+      JSON.parse(fetchMock.mock.calls[1]![1]!.body as string)
+        .identityDocComplement,
+    ).toBe('1A');
+    expect(screen.getByRole('dialog')).toBeDefined();
   });
   it('rejects digits in names and submits normalized names without changing case', async () => {
     fetchMock.mockResolvedValueOnce(
@@ -206,6 +336,7 @@ describe('Account management panels', () => {
     );
     render(<AccountsPanel identity={administrator} />);
     await screen.findByText('No hay cuentas disponibles para tu perfil.');
+    fireEvent.click(screen.getByRole('button', { name: 'Nuevo usuario' }));
     fireEvent.change(screen.getByLabelText('Nombres'), {
       target: { value: 'Ana2' },
     });
@@ -214,6 +345,12 @@ describe('Account management panels', () => {
     });
     fireEvent.change(screen.getByLabelText('Correo electrónico'), {
       target: { value: 'candidate@example.test' },
+    });
+    fireEvent.change(screen.getByLabelText('CI'), {
+      target: { value: ' 00123456 ' },
+    });
+    fireEvent.change(screen.getByLabelText('Complemento (opcional)'), {
+      target: { value: '1a' },
     });
     const form = screen.getByRole('form', {
       name: 'Invitar candidato a Director',
@@ -230,7 +367,12 @@ describe('Account management panels', () => {
     );
     expect(
       JSON.parse(fetchMock.mock.calls[1]![1]!.body as string),
-    ).toMatchObject({ givenNames: 'María José', familyNames: 'de la Cruz' });
+    ).toMatchObject({
+      givenNames: 'María José',
+      familyNames: 'de la Cruz',
+      identityDocNumber: '00123456',
+      identityDocComplement: '1A',
+    });
   });
 
   it('shows the minimum length error first and the composition error once length is sufficient', () => {
@@ -283,6 +425,7 @@ describe('Account management panels', () => {
     fetchMock.mockResolvedValueOnce(Response.json(page));
     render(<AccountsPanel identity={administrator} />);
     await screen.findByText('No hay cuentas disponibles para tu perfil.');
+    fireEvent.click(screen.getByRole('button', { name: 'Nuevo usuario' }));
     fireEvent.change(screen.getByLabelText('Nombres'), {
       target: { value: 'Test' },
     });
@@ -292,10 +435,15 @@ describe('Account management panels', () => {
     fireEvent.change(screen.getByLabelText('Correo electrónico'), {
       target: { value: account.email },
     });
+    fireEvent.change(screen.getByLabelText('CI'), {
+      target: { value: '1234567' },
+    });
     fireEvent.submit(
       screen.getByRole('form', { name: 'Invitar candidato a Director' }),
     );
     const link = await screen.findByLabelText('Enlace de activación');
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(await screen.findByText('Test Candidate')).toBeDefined();
     expect((link as HTMLInputElement).value).toContain('/#activate=');
     fireEvent.click(screen.getByRole('button', { name: 'Ocultar enlace' }));
     expect(screen.queryByLabelText('Enlace de activación')).toBeNull();
@@ -336,11 +484,91 @@ describe('Account management panels', () => {
       />,
     );
     await screen.findByText('Test Candidate');
-    expect(screen.queryByRole('form')).toBeNull();
+    expect(
+      screen.queryByRole('form', { name: 'Invitar cuenta del equipo' }),
+    ).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Nuevo usuario' })).toBeNull();
     expect(
       screen.queryByRole('button', { name: 'Designar Director' }),
     ).toBeNull();
   });
+  it('searches outside the table, resets pagination and retains the applied filter when paging or refreshing', async () => {
+    fetchMock.mockImplementation(async (input) => {
+      const url = new URL(String(input));
+      return Response.json({
+        ...page,
+        page: Number(url.searchParams.get('page')),
+        total: url.searchParams.get('search') ? 21 : 41,
+      });
+    });
+    render(<AccountsPanel identity={administrator} />);
+    await screen.findByText('Test Candidate');
+    const search = screen.getByRole('form', { name: 'Buscar usuarios' });
+    expect(search.closest('.accounts-panel')).toBeNull();
+    expect(screen.queryByRole('heading', { name: 'Usuarios' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Siguiente' }));
+    await screen.findByText('Página 2');
+    fireEvent.change(within(search).getByRole('searchbox'), {
+      target: { value: ' Ana   Pérez ' },
+    });
+    await screen.findByText('Página 1');
+    const lastUrl = () => new URL(String(fetchMock.mock.calls.at(-1)![0]));
+    expect(lastUrl().searchParams.get('search')).toBe('Ana Pérez');
+    fireEvent.click(screen.getByRole('button', { name: 'Siguiente' }));
+    await screen.findByText('Página 2');
+    expect(lastUrl().searchParams.get('search')).toBe('Ana Pérez');
+    fireEvent.click(screen.getByRole('button', { name: 'Actualizar cuentas' }));
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(5));
+    expect(lastUrl().searchParams.get('page')).toBe('2');
+    expect(lastUrl().searchParams.get('search')).toBe('Ana Pérez');
+    await waitFor(() =>
+      expect(
+        screen.getByRole<HTMLButtonElement>('button', { name: 'Limpiar' })
+          .disabled,
+      ).toBe(false),
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Limpiar' }));
+    await screen.findByText('Página 1');
+    expect(lastUrl().searchParams.has('search')).toBe(false);
+    expect(within(search).getByRole<HTMLInputElement>('searchbox').value).toBe(
+      '',
+    );
+  });
+
+  it('keeps typing enabled during requests and ignores an older search response', async () => {
+    let finishOld!: (response: Response) => void;
+    let oldSignal: AbortSignal | null | undefined;
+    fetchMock.mockImplementation(async (input, options) => {
+      const query = new URL(String(input)).searchParams.get('search');
+      if (query === 'Ana') {
+        oldSignal = options?.signal;
+        return new Promise<Response>((resolve) => {
+          finishOld = resolve;
+        });
+      }
+      return Response.json({
+        ...page,
+        items: [{ ...account, givenNames: query || 'Test' }],
+      });
+    });
+    render(<AccountsPanel identity={administrator} />);
+    await screen.findByText('Test Candidate');
+    const input = screen.getByRole<HTMLInputElement>('searchbox');
+    fireEvent.change(input, { target: { value: 'Ana' } });
+    await waitFor(() => expect(finishOld).toBeDefined());
+    expect(input.disabled).toBe(false);
+    fireEvent.change(input, { target: { value: 'Beatriz' } });
+    await screen.findByText('Beatriz Candidate');
+    expect(oldSignal?.aborted).toBe(true);
+    await act(async () => {
+      finishOld(
+        Response.json({ ...page, items: [{ ...account, givenNames: 'Ana' }] }),
+      );
+    });
+    expect(screen.queryByText('Ana Candidate')).toBeNull();
+    expect(screen.getByText('Beatriz Candidate')).toBeDefined();
+  });
+
   it('reports an unavailable account list and allows retrying', async () => {
     fetchMock.mockResolvedValueOnce(new Response(null, { status: 503 }));
     fetchMock.mockResolvedValueOnce(Response.json(page));

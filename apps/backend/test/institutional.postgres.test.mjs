@@ -24,10 +24,12 @@ function call(method, path, body, credential = directorCookie) {
 }
 const signIn = (email) =>
   call('post', '/auth/sign-in', { email, password }, null);
+let nextDocument = 4000000;
 async function operational(role = 'assistant') {
   const email = `institutional-${randomUUID()}@example.test`;
   const invitation = (
     await call('post', '/accounts/operational-invitations', {
+      identityDocNumber: String(nextDocument++),
       givenNames: 'Test',
       familyNames: 'Member',
       email,
@@ -79,7 +81,12 @@ beforeAll(async () => {
     await call(
       'post',
       '/accounts/director-invitations',
-      { givenNames: 'Carla', familyNames: 'Director', email },
+      {
+        givenNames: 'Carla',
+        familyNames: 'Director',
+        email,
+        identityDocNumber: String(nextDocument++),
+      },
       adminCookie,
     ).expect(201)
   ).body;
@@ -462,6 +469,11 @@ test('pages the unified list without exposing unrelated assignments', async () =
     ).expect(200)
   ).body;
   expect(second.items).toHaveLength(1);
+  expect([...first.items, ...second.items].map((item) => item.title)).toEqual([
+    'Pagination example 0',
+    'Pagination example 1',
+    'Pagination example 2',
+  ]);
   expect(
     new Set([...first.items, ...second.items].map((item) => item.id)).size,
   ).toBe(3);
@@ -474,6 +486,60 @@ test('pages the unified list without exposing unrelated assignments', async () =
     ).expect(200)
   ).body;
   expect(unrelated.items).toHaveLength(0);
+});
+
+test('orders institutional records by Spanish title with stable ties across kinds and pages', async () => {
+  const marker = `order-${randomUUID()}`;
+  const titles = ['Zeta', 'Árbol', 'Ñandú', 'Nube', 'Árbol'];
+  for (let index = 0; index < titles.length; index++)
+    await create({
+      kind: index === 4 ? 'project' : 'activity',
+      type: index === 4 ? 'program' : 'talk',
+      title: `${titles[index]} ${marker}`,
+      ...(index === 4
+        ? { startsAt: '2026-01-02', endsAt: '2026-01-03', venue: null }
+        : {}),
+    });
+  const items = [];
+  let cursor = null;
+  do {
+    const query = new URLSearchParams({ search: marker, limit: '2' });
+    if (cursor) query.set('cursor', cursor);
+    const page = (
+      await call('get', `/institutional/records?${query}`).expect(200)
+    ).body;
+    items.push(...page.items);
+    cursor = page.nextCursor;
+  } while (cursor);
+  expect(items.map((item) => item.title.split(' ')[0])).toEqual([
+    'Árbol',
+    'Árbol',
+    'Nube',
+    'Ñandú',
+    'Zeta',
+  ]);
+  expect(new Set(items.map((item) => `${item.kind}:${item.id}`)).size).toBe(5);
+  expect(items[0]).not.toHaveProperty('sortTitle');
+  const result = (
+    await call(
+      'get',
+      `/institutional/records?${new URLSearchParams({ search: `ÁRBOL ${marker}` })}`,
+    ).expect(200)
+  ).body;
+  expect(result.items).toHaveLength(2);
+  for (const search of ['%', '_', "' OR true--"]) {
+    const result = (
+      await call(
+        'get',
+        `/institutional/records?${new URLSearchParams({ search })}`,
+      ).expect(200)
+    ).body;
+    expect(result.items).toHaveLength(0);
+  }
+  await call(
+    'get',
+    `/institutional/records?cursor=${Buffer.from(JSON.stringify({ id: items[0].id, kind: items[0].kind, createdAt: items[0].createdAt })).toString('base64url')}`,
+  ).expect(400);
 });
 test('runtime cannot physically delete records or rewrite notification contents', async () => {
   const { record } = await create();

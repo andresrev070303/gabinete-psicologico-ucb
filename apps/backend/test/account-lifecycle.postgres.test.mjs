@@ -7,6 +7,7 @@ import {
   origin,
 } from './helpers/identity-fixture.mjs';
 let fixture, app, adminCookie, directorCookie, directorId;
+let nextDocument = 2000000;
 const cookie = (response) => response.headers['set-cookie'][0].split(';')[0];
 function signIn(email, value = password, instance = app) {
   return request(instance.getHttpServer())
@@ -24,6 +25,7 @@ function call(method, path, body, credential = directorCookie, instance = app) {
 async function invite(roleCodes = ['psychologist']) {
   return (
     await call('post', '/accounts/operational-invitations', {
+      identityDocNumber: String(nextDocument++),
       givenNames: 'Operational',
       familyNames: 'User',
       email: `person-${randomUUID()}@example.test`,
@@ -60,6 +62,7 @@ beforeEach(async () => {
       '/accounts/director-invitations',
       {
         givenNames: 'Current',
+        identityDocNumber: String(nextDocument++),
         familyNames: 'Director',
         email: `director-${randomUUID()}@example.test`,
       },
@@ -141,6 +144,7 @@ test.each([
       givenNames: 'Bad',
       familyNames: 'Grant',
       email: `bad-${randomUUID()}@example.test`,
+      identityDocNumber: String(nextDocument++),
       roleCodes,
     }).expect(400);
     expect(
@@ -152,6 +156,7 @@ test.each([
 test('denies admin operational invitations and client-supplied authorship, status or password', async () => {
   const input = {
     givenNames: 'Test',
+    identityDocNumber: String(nextDocument++),
     familyNames: 'User',
     email: 'forbidden@example.test',
     roleCodes: ['psychologist'],
@@ -179,6 +184,7 @@ test('rolls back person, roles and action on duplicate normalized email', async 
     .rows[0].count;
   await call('post', '/accounts/operational-invitations', {
     givenNames: 'Duplicate',
+    identityDocNumber: String(nextDocument++),
     familyNames: 'User',
     email: invited.account.email.toUpperCase(),
     roleCodes: ['assistant'],
@@ -188,6 +194,51 @@ test('rolls back person, roles and action on duplicate normalized email', async 
       .count,
   ).toBe(count);
 });
+test('requires CI for operational invitations and rolls back duplicate identity documents', async () => {
+  const input = {
+    givenNames: 'Ana',
+    familyNames: 'Pérez',
+    email: `ci-${randomUUID()}@example.test`,
+    roleCodes: ['assistant'],
+  };
+  const missing = await call(
+    'post',
+    '/accounts/operational-invitations',
+    input,
+  ).expect(400);
+  expect(missing.body.fieldErrors).toEqual({ identityDocNumber: 'required' });
+  const invited = await invite();
+  const counts = () =>
+    fixture.owner.query(
+      'SELECT (SELECT count(*) FROM core.person) AS persons,(SELECT count(*) FROM iam.account) AS accounts,(SELECT count(*) FROM iam.account_role) AS roles,(SELECT count(*) FROM iam.account_action_token) AS tokens',
+    );
+  const before = await counts();
+  const duplicate = await call('post', '/accounts/operational-invitations', {
+    ...input,
+    identityDocNumber: invited.account.identityDocNumber,
+  }).expect(409);
+  expect(duplicate.body.code).toBe('identity_document_conflict');
+  expect((await counts()).rows).toEqual(before.rows);
+});
+
+test('searches only accounts within the director scope', async () => {
+  const invited = await invite();
+  const found = await call(
+    'get',
+    `/accounts?search=${encodeURIComponent(invited.account.identityDocNumber)}`,
+  ).expect(200);
+  expect(found.body.total).toBe(1);
+  expect(found.body.items[0].accountId).toBe(invited.account.accountId);
+  for (const search of ['administrator@example.test', "' OR true--"]) {
+    const hidden = await call(
+      'get',
+      `/accounts?search=${encodeURIComponent(search)}`,
+    ).expect(200);
+    expect(hidden.body.items).toEqual([]);
+    expect(hidden.body.total).toBe(0);
+  }
+});
+
 test('edits operational names/contact while preserving email and forbidding protected accounts', async () => {
   const invited = await activeAccount();
   const input = {

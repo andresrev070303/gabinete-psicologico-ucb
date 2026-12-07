@@ -1,4 +1,5 @@
 import { sql } from 'drizzle-orm';
+import { CI_DOCUMENT_TYPE } from '../domain/identity-input.js';
 import type {
   AppDatabase,
   AppTransaction,
@@ -94,7 +95,7 @@ export class PostgresAccountLifecycleStore implements AccountLifecycleStore {
       async (tx) => {
         const person = (
           await tx.execute<{ id: string }>(
-            sql`INSERT INTO core.person(given_names,family_names) VALUES(${input.givenNames},${input.familyNames}) RETURNING id`,
+            sql`INSERT INTO core.person(given_names,family_names,identity_doc_type,identity_doc_number) VALUES(${input.givenNames},${input.familyNames},${CI_DOCUMENT_TYPE},${input.identityDocNumber}) RETURNING id`,
           )
         ).rows[0];
         const account = (

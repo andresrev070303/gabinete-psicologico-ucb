@@ -1,7 +1,7 @@
 import { useCallback, useState } from 'react';
-import type { FormEvent } from 'react';
 import type { AuthenticatedIdentity } from '../auth/auth.types';
 import { useAsyncResource } from '../../lib/useAsyncResource';
+import { ListSearch } from '../../components/ListSearch';
 import { listRecords } from './institutional.api';
 import { canManageInstitutional } from './institutional-access';
 import {
@@ -41,13 +41,11 @@ export function InstitutionalPanel({
     [search, cursor],
   );
   const resource = useAsyncResource(loader, !selected);
-  function searchRecords(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const data = new FormData(event.currentTarget);
-    setSearch(String(data.get('search') ?? '').trim());
+  const searchRecords = useCallback((query: string) => {
+    setSearch(query);
     setCursor(null);
     setPrevious([]);
-  }
+  }, []);
   if (selected)
     return (
       <RecordDetailsPanel
@@ -62,13 +60,14 @@ export function InstitutionalPanel({
     );
   return (
     <div className="institutional-panel">
-      <div className="institutional-toolbar">
-        <p>
-          {manage
-            ? 'Organiza las iniciativas del Gabinete y reúne a su equipo.'
-            : 'Consulta los registros institucionales en los que participas.'}
-        </p>
-        <div>
+      <header className="list-toolbar">
+        <ListSearch
+          label="Buscar registros institucionales"
+          placeholder="Nombre o institución"
+          onSearch={searchRecords}
+          initialQuery={search}
+        />
+        <div className="list-actions">
           <button
             type="button"
             disabled={resource.busy}
@@ -88,43 +87,26 @@ export function InstitutionalPanel({
             </button>
           )}
         </div>
-      </div>
+      </header>
       <section className="surface-panel institutional-list-panel">
-        <form
-          className="institutional-search"
-          aria-label="Buscar registros institucionales"
-          onSubmit={searchRecords}
-        >
-          <label>
-            Buscar
-            <input
-              name="search"
-              type="search"
-              placeholder="Nombre o institución"
-              maxLength={120}
-              defaultValue={search}
-            />
-          </label>
-          <button type="submit">Buscar</button>
-        </form>
         {resource.busy && <p role="status">Cargando registros…</p>}
         {resource.error && (
           <p className="feedback" role="alert">
             {resource.error}
           </p>
         )}
-        {resource.data && !resource.busy && (
+        {resource.data && (
           <>
-            <div className="institutional-table-wrap">
+            <div className="accounts-table institutional-table-wrap">
               <table className="institutional-table">
-                <caption>
+                <caption className="sr-only">
                   {manage
                     ? 'Registros del Gabinete'
                     : 'Mis registros institucionales'}
                 </caption>
                 <thead>
                   <tr>
-                    <th>Nombre</th>
+                    <th aria-sort="ascending">Nombre</th>
                     <th>Tipo</th>
                     <th>Fecha o vigencia</th>
                     <th>Responsable</th>
@@ -191,7 +173,7 @@ export function InstitutionalPanel({
             <div className="institutional-pagination">
               <button
                 type="button"
-                disabled={!previous.length}
+                disabled={resource.busy || !previous.length}
                 onClick={() => {
                   setCursor(previous.at(-1) ?? null);
                   setPrevious((items) => items.slice(0, -1));
@@ -201,7 +183,7 @@ export function InstitutionalPanel({
               </button>
               <button
                 type="button"
-                disabled={!resource.data.nextCursor}
+                disabled={resource.busy || !resource.data.nextCursor}
                 onClick={() => {
                   setPrevious((items) => [...items, cursor]);
                   setCursor(resource.data!.nextCursor);

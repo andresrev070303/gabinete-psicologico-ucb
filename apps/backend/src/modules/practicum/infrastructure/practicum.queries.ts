@@ -32,8 +32,13 @@ export const placementColumns = sql`p.id,a.id AS "studentAccountId",concat_ws(' 
   EXISTS(SELECT 1 FROM practicum.activity_log l WHERE l.placement_id=p.id AND l.ended_at IS NULL AND l.voided_at IS NULL) AS "hasRunningTimer"`;
 export const placementJoins = sql`practicum.placement p JOIN iam.account a ON a.person_id=p.student_person_id
   JOIN core.person person ON person.id=p.student_person_id`;
-// Fold Spanish vowel accents so names such as Álvaro appear alongside A names.
-export const placementOrderName = sql`lower(translate(concat_ws(' ',person.given_names,person.family_names), 'ÁÉÍÓÚÜÑáéíóúüñ', 'AEIOUUNaeiouun')) COLLATE "C"`;
+// Use Spanish ordering consistently in both ORDER BY and keyset comparisons.
+export const placementOrderName = sql`lower(concat_ws(' ',person.given_names,person.family_names) COLLATE pg_catalog."es-x-icu")`;
+export function placementSearch(search = ''): SQL {
+  return search
+    ? sql`strpos(lower(concat_ws(' ',person.given_names,person.family_names,a.email) COLLATE pg_catalog."und-x-icu"),lower(${search}::text COLLATE pg_catalog."und-x-icu"))>0`
+    : sql`true`;
+}
 export function placementCursor(
   cursor: string | null,
 ): { id: string; sortName: string } | null {

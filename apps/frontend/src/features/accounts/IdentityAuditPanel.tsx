@@ -10,11 +10,12 @@ import {
 export function IdentityAuditPanel() {
   const [opened, setOpened] = useState(false);
   return (
-    <section className="identity-audit-panel">
-      <h3>Auditoría de accesos</h3>
-      <button type="button" onClick={() => setOpened(!opened)}>
-        {opened ? 'Ocultar auditoría' : 'Mostrar auditoría'}
-      </button>
+    <section className="accounts-feature" aria-label="Auditoría de accesos">
+      <div className="list-toolbar">
+        <button type="button" onClick={() => setOpened(!opened)}>
+          {opened ? 'Ocultar auditoría' : 'Mostrar auditoría'}
+        </button>
+      </div>
       {opened && <AuditDetails />}
     </section>
   );
@@ -59,75 +60,82 @@ function AuditDetails() {
     }
   }
   return (
-    <div aria-busy={busy}>
+    <div className="accounts-feature" aria-busy={busy}>
       {error && <p role="alert">{error}</p>}
-      <button
-        type="button"
-        disabled={busy}
-        onClick={() => {
-          void load(page?.page ?? 1);
-        }}
-      >
-        Actualizar auditoría
-      </button>
-      <div className="accounts-table">
-        <table>
-          <caption>Operaciones dentro de tu ámbito autorizado</caption>
-          <thead>
-            <tr>
-              <th>Fecha</th>
-              <th>Acción</th>
-              <th>Cuenta</th>
-              <th>Responsable / sesión / solicitud</th>
-              <th>Campos modificados / motivo</th>
-            </tr>
-          </thead>
-          <tbody>
-            {page?.items.map((entry) => (
-              <tr key={entry.id}>
-                <td>{formatDateTime(entry.occurredAt)}</td>
-                <td>{getAuditActionLabel(entry.action)}</td>
-                <td>{entry.targetAccountId ?? 'Sistema'}</td>
-                <td>
-                  {entry.actorAccountId ?? 'Sistema'}
-                  <br />
-                  {entry.sessionId ?? 'Sin sesión'}
-                  <br />
-                  {entry.requestId}
-                </td>
-                <td>
-                  {entry.changedFields.map(getAuditFieldLabel).join(', ')}
-                  {entry.reason && <p>{entry.reason}</p>}
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
+      <div className="list-toolbar">
+        <div className="list-actions">
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => {
+              void load(page?.page ?? 1);
+            }}
+          >
+            Actualizar auditoría
+          </button>
+        </div>
       </div>
-      {page?.total === 0 && (
-        <p>No hay operaciones registradas en tu ámbito autorizado.</p>
-      )}
-      {page && (
-        <nav aria-label="Páginas de auditoría">
-          <button
-            disabled={busy || page.page === 1}
-            onClick={() => {
-              void load(page.page - 1);
-            }}
-          >
-            Página anterior de auditoría
-          </button>
-          <span>Página {page.page}</span>
-          <button
-            disabled={busy || page.page * page.pageSize >= page.total}
-            onClick={() => {
-              void load(page.page + 1);
-            }}
-          >
-            Página siguiente de auditoría
-          </button>
-        </nav>
-      )}
+      <div className="accounts-panel">
+        {busy && <p role="status">Cargando auditoría…</p>}
+        <div className="accounts-table">
+          <table>
+            <caption>Operaciones dentro de tu ámbito autorizado</caption>
+            <thead>
+              <tr>
+                <th>Fecha</th>
+                <th>Acción</th>
+                <th>Cuenta</th>
+                <th>Responsable / sesión / solicitud</th>
+                <th>Campos modificados / motivo</th>
+              </tr>
+            </thead>
+            <tbody>
+              {page?.items.map((entry) => (
+                <tr key={entry.id}>
+                  <td>{formatDateTime(entry.occurredAt)}</td>
+                  <td>{getAuditActionLabel(entry.action)}</td>
+                  <td>{entry.targetAccountId ?? 'Sistema'}</td>
+                  <td>
+                    {entry.actorAccountId ?? 'Sistema'}
+                    <br />
+                    {entry.sessionId ?? 'Sin sesión'}
+                    <br />
+                    {entry.requestId}
+                  </td>
+                  <td>
+                    {entry.changedFields.map(getAuditFieldLabel).join(', ')}
+                    {entry.reason && <p>{entry.reason}</p>}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+        {page?.total === 0 && (
+          <p>No hay operaciones registradas en tu ámbito autorizado.</p>
+        )}
+        {page && (
+          <nav aria-label="Páginas de auditoría">
+            <button
+              disabled={busy || page.page === 1}
+              onClick={() => {
+                void load(page.page - 1);
+              }}
+            >
+              Página anterior de auditoría
+            </button>
+            <span>Página {page.page}</span>
+            <button
+              disabled={busy || page.page * page.pageSize >= page.total}
+              onClick={() => {
+                void load(page.page + 1);
+              }}
+            >
+              Página siguiente de auditoría
+            </button>
+          </nav>
+        )}
+      </div>
     </div>
   );
 }

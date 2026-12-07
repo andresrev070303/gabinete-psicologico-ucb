@@ -1,6 +1,7 @@
 import type { AuditContext } from '../../../infrastructure/database/audited-transaction.js';
 export type IdentityActor = AuditContext;
 export type InviteDirectorInput = Readonly<{
+  identityDocNumber: string;
   givenNames: string;
   familyNames: string;
   email: string;
@@ -10,6 +11,7 @@ export type ActivateAccountInput = Readonly<{
   password: string;
 }>;
 export type AccountSummary = Readonly<{
+  identityDocNumber?: string | null;
   accountId: string;
   email: string;
   givenNames: string;
@@ -32,6 +34,7 @@ export interface DirectorManagementStore {
     actor: IdentityActor,
     page: number,
     pageSize: number,
+    search?: string,
   ): Promise<AccountPage>;
   roles(actor: IdentityActor): Promise<readonly RoleSummary[]>;
   invite(
@@ -55,6 +58,7 @@ export class IdentityOperationError extends Error {
       | 'forbidden'
       | 'not_found'
       | 'email_conflict'
+      | 'identity_document_conflict'
       | 'invalid_candidate'
       | 'invalid_activation'
       | 'invalid_state'
@@ -67,6 +71,8 @@ export class IdentityOperationError extends Error {
       forbidden: 'You are not allowed to perform this operation.',
       not_found: 'Account not found.',
       email_conflict: 'An account already uses this email address.',
+      identity_document_conflict:
+        'A person already uses this identity document.',
       invalid_candidate:
         'Select an activated director candidate without incompatible role history.',
       invalid_activation:

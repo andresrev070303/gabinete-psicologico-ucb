@@ -5,6 +5,7 @@ import type { AccountSummary } from '../application/account-management.contracts
 import { IdentityOperationError } from '../application/account-management.contracts.js';
 import { canDesignateDirector } from '../domain/director.rules.js';
 import { canManageOperationalAccount } from '../domain/account-lifecycle.rules.js';
+import { CI_DOCUMENT_TYPE } from '../domain/identity-input.js';
 
 export type AccountRow = AccountSummary & {
   personId: string;
@@ -16,6 +17,7 @@ export type AccountRow = AccountSummary & {
 };
 export function accountProjection() {
   return sql`SELECT a.id AS "accountId",a.person_id AS "personId",a.email,a.account_status AS status,p.given_names AS "givenNames",p.family_names AS "familyNames",p.contact_phone AS "contactPhone",p.active AS "personActive",
+    CASE WHEN p.identity_doc_type=${CI_DOCUMENT_TYPE} THEN p.identity_doc_number ELSE NULL END AS "identityDocNumber",
     ARRAY(SELECT r.code FROM iam.account_role ar JOIN iam.role r ON r.id=ar.role_id WHERE ar.account_id=a.id ORDER BY ar.granted_at) AS "roleHistory",
     ARRAY(SELECT r.code FROM iam.account_role ar JOIN iam.role r ON r.id=ar.role_id WHERE ar.account_id=a.id AND ar.revoked_at IS NULL AND r.active ORDER BY r.code) AS roles,
     EXISTS(SELECT 1 FROM iam.account_action_token t WHERE t.account_id=a.id AND t.purpose='director_activation' AND t.consumed_at IS NOT NULL) AS "activatedCandidate",
@@ -27,6 +29,12 @@ export function operationalScope(actorId: string): SQL {
     AND EXISTS(SELECT 1 FROM iam.account_role ar JOIN iam.role r ON r.id=ar.role_id WHERE ar.account_id=a.id AND r.code IN ('psychologist','assistant','degree_student'))
     AND NOT EXISTS(SELECT 1 FROM iam.account_role ar JOIN iam.role r ON r.id=ar.role_id WHERE ar.account_id=a.id AND r.code IN ('administrator','director'))`;
 }
+export const accountOrderName = sql`lower(concat_ws(' ',p.given_names,p.family_names) COLLATE pg_catalog."es-x-icu")`;
+export function accountSearch(search: string): SQL {
+  return search
+    ? sql`strpos(lower(concat_ws(' ',p.given_names,p.family_names,a.email,CASE WHEN p.identity_doc_type=${CI_DOCUMENT_TYPE} THEN p.identity_doc_number END) COLLATE pg_catalog."und-x-icu"),lower(${search}::text COLLATE pg_catalog."und-x-icu"))>0`
+    : sql`true`;
+}
 export function summarizeAccount(
   row: AccountRow,
   actorId: string,
@@ -37,6 +45,7 @@ export function summarizeAccount(
     email: row.email,
     givenNames: row.givenNames,
     familyNames: row.familyNames,
+    identityDocNumber: row.identityDocNumber,
     status: row.status,
     roles: row.roles,
     contactPhone: row.contactPhone,

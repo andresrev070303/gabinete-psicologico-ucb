@@ -1,16 +1,18 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import type { AuthenticatedIdentity } from '../auth/auth.types';
 import { listAccounts, inviteDirector, assignDirector } from './accounts.api';
 import { inviteOperational } from './account-lifecycle.api';
-import { OperationalRoleFields } from './OperationalRoleFields';
+import { AccountInvitationDialog } from './AccountInvitationDialog';
 import { selectedRoles } from './operational-roles';
 import { InvitationResult } from './InvitationResult';
 import { AccountEditor } from './AccountEditor';
-import { FieldError } from '../../components/FieldError';
-import { RequiredMark } from '../../components/RequiredMark';
 import {
   getEmailError,
+  getIdentityDocumentError,
+  getIdentityDocumentNumberError,
+  getIdentityDocumentComplementError,
+  combineIdentityDocument,
   getNameError,
   hasFieldErrors,
   IdentityValidationError,
@@ -18,79 +20,73 @@ import {
   normalizeName,
 } from '../../lib/identity-validation';
 import { useFieldErrors } from '../../lib/useFieldErrors';
+import { useAsyncResource } from '../../lib/useAsyncResource';
+import { ListSearch } from '../../components/ListSearch';
 import {
   getAccountStatusLabel,
   getRoleSummary,
   getUserError,
 } from '../../lib/presentation';
-import type {
-  AccountPage,
-  AccountSummary,
-  DirectorInvitation,
-} from './accounts.types';
+import type { AccountSummary, DirectorInvitation } from './accounts.types';
 
 export function AccountsPanel({
   identity,
 }: {
   identity: AuthenticatedIdentity['identity'];
 }) {
-  const [accounts, setAccounts] = useState<AccountPage | null>(null);
-  const [busy, setBusy] = useState(true);
+  const [page, setPage] = useState(1);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [mutating, setMutating] = useState(false);
+  const loader = useCallback(
+    (signal: AbortSignal) => listAccounts(page, signal, searchQuery),
+    [page, searchQuery],
+  );
+  const resource = useAsyncResource(loader);
+  const accounts = resource.data;
+  const busy = resource.busy || mutating;
+  const searchAccounts = useCallback((query: string) => {
+    setSearchQuery(query);
+    setPage(1);
+  }, []);
   const [error, setError] = useState<string | null>(null);
   const [invitation, setInvitation] = useState<DirectorInvitation | null>(null);
+  const [invitationOpen, setInvitationOpen] = useState(false);
+  const [invitationError, setInvitationError] = useState<string | null>(null);
   const [selected, setSelected] = useState<AccountSummary | null>(null);
   const [managed, setManaged] = useState<AccountSummary | null>(null);
   const active = useRef<AbortController | null>(null);
   const { fieldErrors, setFieldErrors, clearFieldError } = useFieldErrors();
   const fail = (failure: unknown) => setError(getUserError(failure));
-  async function fetchPage(page: number, controller: AbortController) {
-    try {
-      const result = await listAccounts(page, controller.signal);
-      if (!controller.signal.aborted) setAccounts(result);
-    } catch (failure) {
-      if (!controller.signal.aborted) fail(failure);
-    } finally {
-      if (!controller.signal.aborted) setBusy(false);
-    }
-  }
-  async function load(page: number) {
-    active.current?.abort();
-    const controller = new AbortController();
-    active.current = controller;
-    setBusy(true);
+  async function load(nextPage: number) {
     setError(null);
-    await fetchPage(page, controller);
+    if (nextPage === page) await resource.refresh();
+    else setPage(nextPage);
   }
-  useEffect(() => {
-    const controller = new AbortController();
-    active.current = controller;
-    void listAccounts(1, controller.signal).then(
-      (result) => {
-        if (!controller.signal.aborted) {
-          setAccounts(result);
-          setBusy(false);
-        }
-      },
-      (failure: unknown) => {
-        if (!controller.signal.aborted) {
-          setError(getUserError(failure));
-          setBusy(false);
-        }
-      },
-    );
-    return () => active.current?.abort();
-  }, []);
+  useEffect(() => () => active.current?.abort(), []);
   async function invite(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (mutating) return;
     const form = event.currentTarget;
     const data = new FormData(form);
     const input = {
+      identityDocNumber: String(data.get('identityDocNumber') ?? ''),
       givenNames: String(data.get('givenNames') ?? ''),
       familyNames: String(data.get('familyNames') ?? ''),
       email: normalizeEmail(String(data.get('email') ?? '')),
     };
     const roles = selectedRoles(data);
+    const complement = String(data.get('identityDocComplement') ?? '');
+    const document = combineIdentityDocument(
+      input.identityDocNumber,
+      complement,
+    );
+    const numberError = getIdentityDocumentNumberError(input.identityDocNumber);
+    const complementError = getIdentityDocumentComplementError(complement);
     const errors = {
+      identityDocNumber:
+        numberError ??
+        (complementError ? undefined : getIdentityDocumentError(document)),
+      identityDocComplement: complementError,
       givenNames: getNameError(input.givenNames),
       familyNames: getNameError(input.familyNames, 'familyNames'),
       email: getEmailError(input.email),
@@ -99,17 +95,21 @@ export function AccountsPanel({
           ? 'Selecciona un rol operativo.'
           : undefined,
     };
-    setError(null);
+    setInvitationError(null);
     setFieldErrors(errors);
     if (hasFieldErrors(errors)) return;
     const normalizedInput = {
       ...input,
+      identityDocNumber: input.identityDocNumber.trim(),
+      ...(complement.trim()
+        ? { identityDocComplement: complement.trim().toUpperCase() }
+        : {}),
       givenNames: normalizeName(input.givenNames),
       familyNames: normalizeName(input.familyNames),
     };
     const controller = new AbortController();
     active.current = controller;
-    setBusy(true);
+    setMutating(true);
     setError(null);
     setInvitation(null);
     try {
@@ -122,23 +122,24 @@ export function AccountsPanel({
       if (!controller.signal.aborted) {
         setInvitation(result);
         form.reset();
+        setInvitationOpen(false);
         await load(1);
       }
     } catch (failure) {
       if (!controller.signal.aborted) {
         if (failure instanceof IdentityValidationError)
           setFieldErrors(failure.fields);
-        else fail(failure);
+        else setInvitationError(getUserError(failure));
       }
     } finally {
-      if (!controller.signal.aborted) setBusy(false);
+      if (!controller.signal.aborted) setMutating(false);
     }
   }
   async function designate() {
     if (!selected) return;
     const controller = new AbortController();
     active.current = controller;
-    setBusy(true);
+    setMutating(true);
     setError(null);
     try {
       await assignDirector(selected.accountId, controller.signal);
@@ -149,7 +150,7 @@ export function AccountsPanel({
     } catch (failure) {
       if (!controller.signal.aborted) fail(failure);
     } finally {
-      if (!controller.signal.aborted) setBusy(false);
+      if (!controller.signal.aborted) setMutating(false);
     }
   }
   const canInviteDirector =
@@ -163,112 +164,55 @@ export function AccountsPanel({
     identity.roles.includes('administrator') &&
     identity.permissions.includes('director.assign');
   return (
-    <section
-      className="accounts-panel"
-      aria-labelledby="accounts-title"
-      aria-busy={busy}
-    >
-      <h2 id="accounts-title">Usuarios</h2>
-      {error && <p role="alert">{error}</p>}
-      {canInvite && (
-        <form
-          noValidate
-          aria-label={
-            canInviteOperational
-              ? 'Invitar cuenta del equipo'
-              : 'Invitar candidato a Director'
-          }
-          onSubmit={(event) => {
-            void invite(event);
-          }}
-        >
-          <h3>
-            {canInviteOperational
-              ? 'Invitar a una persona al equipo'
-              : 'Invitar a un candidato a Director'}
-          </h3>
-          <div className="form-field">
-            <label>
-              <span>
-                Nombres
-                <RequiredMark />
-              </span>
-              <input
-                name="givenNames"
-                autoComplete="off"
-                required
-                disabled={busy}
-                aria-invalid={!!fieldErrors.givenNames}
-                aria-describedby={
-                  fieldErrors.givenNames
-                    ? 'invite-given-names-error'
-                    : undefined
-                }
-                onChange={() => clearFieldError('givenNames')}
-              />
-            </label>
-            <FieldError
-              id="invite-given-names-error"
-              message={fieldErrors.givenNames}
-            />
-          </div>
-          <div className="form-field">
-            <label>
-              <span>
-                Apellidos
-                <RequiredMark />
-              </span>
-              <input
-                name="familyNames"
-                autoComplete="off"
-                required
-                disabled={busy}
-                aria-invalid={!!fieldErrors.familyNames}
-                aria-describedby={
-                  fieldErrors.familyNames
-                    ? 'invite-family-names-error'
-                    : undefined
-                }
-                onChange={() => clearFieldError('familyNames')}
-              />
-            </label>
-            <FieldError
-              id="invite-family-names-error"
-              message={fieldErrors.familyNames}
-            />
-          </div>
-          <div className="form-field">
-            <label>
-              <span>
-                Correo electrónico
-                <RequiredMark />
-              </span>
-              <input
-                name="email"
-                type="email"
-                autoComplete="off"
-                required
-                disabled={busy}
-                aria-invalid={!!fieldErrors.email}
-                aria-describedby={
-                  fieldErrors.email ? 'invite-email-error' : undefined
-                }
-                onChange={() => clearFieldError('email')}
-              />
-            </label>
-            <FieldError id="invite-email-error" message={fieldErrors.email} />
-          </div>
-          {canInviteOperational && (
-            <OperationalRoleFields
-              disabled={busy}
-              error={fieldErrors.roleCodes}
-              onChange={() => clearFieldError('roleCodes')}
-            />
-          )}
-          <button type="submit" disabled={busy}>
-            Crear invitación
+    <div className="accounts-feature" aria-busy={busy}>
+      <header className="list-toolbar">
+        <ListSearch
+          label="Buscar usuarios"
+          placeholder="Nombre, correo o CI"
+          onSearch={searchAccounts}
+          initialQuery={searchQuery}
+          disabled={mutating}
+        />
+        <div className="list-actions">
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => {
+              void load(accounts?.page ?? 1);
+            }}
+          >
+            Actualizar cuentas
           </button>
-        </form>
+          {canInvite && (
+            <button
+              type="button"
+              className="primary-button"
+              aria-haspopup="dialog"
+              disabled={busy}
+              onClick={() => {
+                setFieldErrors({});
+                setInvitationError(null);
+                setInvitationOpen(true);
+              }}
+            >
+              Nuevo usuario
+            </button>
+          )}
+        </div>
+      </header>
+      {(error || resource.error) && (
+        <p role="alert">{error || resource.error}</p>
+      )}
+      {canInvite && invitationOpen && (
+        <AccountInvitationDialog
+          operational={canInviteOperational}
+          busy={mutating}
+          error={invitationError}
+          fieldErrors={fieldErrors}
+          onFieldChange={clearFieldError}
+          onSubmit={invite}
+          onClose={() => setInvitationOpen(false)}
+        />
       )}
       {invitation && (
         <InvitationResult
@@ -276,101 +220,101 @@ export function AccountsPanel({
           onDismiss={() => setInvitation(null)}
         />
       )}
-      <button
-        type="button"
-        disabled={busy}
-        onClick={() => {
-          void load(accounts?.page ?? 1);
-        }}
-      >
-        Actualizar cuentas
-      </button>
-      <div className="accounts-table">
-        <table>
-          <caption>Cuentas disponibles para tu perfil</caption>
-          <thead>
-            <tr>
-              <th>Nombre</th>
-              <th>Correo electrónico</th>
-              <th>Estado</th>
-              <th>Perfiles</th>
-              <th>Acción</th>
-            </tr>
-          </thead>
-          <tbody>
-            {accounts?.items.map((account) => (
-              <tr key={account.accountId}>
-                <td>
-                  {account.givenNames} {account.familyNames}
-                </td>
-                <td>{account.email}</td>
-                <td>
-                  <span
-                    className={`account-status account-status--${account.status}`}
-                  >
-                    {getAccountStatusLabel(account.status)}
-                  </span>
-                </td>
-                <td>{getRoleSummary(account.roles)}</td>
-                <td>
-                  {((account.managementKind === 'operational' &&
-                    identity.roles.includes('director')) ||
-                    (account.managementKind === 'director' &&
-                      identity.roles.includes('administrator'))) && (
-                    <button
-                      type="button"
-                      disabled={busy}
-                      onClick={() => {
-                        setManaged(account);
-                        setInvitation(null);
-                      }}
-                    >
-                      Gestionar cuenta
-                    </button>
-                  )}
-                  {canAssign && account.canAssignDirector && (
-                    <button
-                      type="button"
-                      disabled={busy}
-                      onClick={() => setSelected(account)}
-                    >
-                      Designar Director
-                    </button>
-                  )}
-                </td>
+      <section className="accounts-panel" aria-label="Listado de cuentas">
+        {busy && <p role="status">Cargando cuentas…</p>}
+        <div className="accounts-table">
+          <table>
+            <caption>Listado de cuentas</caption>
+            <thead>
+              <tr>
+                <th aria-sort="ascending">Nombre</th>
+                <th>CI</th>
+                <th>Correo electrónico</th>
+                <th>Estado</th>
+                <th>Perfiles</th>
+                <th>Acción</th>
               </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-      {accounts && accounts.total === 0 && (
-        <p>No hay cuentas disponibles para tu perfil.</p>
-      )}
-      {accounts && (
-        <nav aria-label="Páginas de cuentas">
-          <button
-            type="button"
-            disabled={busy || accounts.page === 1}
-            onClick={() => {
-              void load(accounts.page - 1);
-            }}
-          >
-            Anterior
-          </button>
-          <span>Página {accounts.page}</span>
-          <button
-            type="button"
-            disabled={
-              busy || accounts.page * accounts.pageSize >= accounts.total
-            }
-            onClick={() => {
-              void load(accounts.page + 1);
-            }}
-          >
-            Siguiente
-          </button>
-        </nav>
-      )}
+            </thead>
+            <tbody>
+              {accounts?.items.map((account) => (
+                <tr key={account.accountId}>
+                  <td>
+                    {account.givenNames} {account.familyNames}
+                  </td>
+                  <td>{account.identityDocNumber ?? 'Sin registrar'}</td>
+                  <td>{account.email}</td>
+                  <td>
+                    <span
+                      className={`account-status account-status--${account.status}`}
+                    >
+                      {getAccountStatusLabel(account.status)}
+                    </span>
+                  </td>
+                  <td>{getRoleSummary(account.roles)}</td>
+                  <td>
+                    {((account.managementKind === 'operational' &&
+                      identity.roles.includes('director')) ||
+                      (account.managementKind === 'director' &&
+                        identity.roles.includes('administrator'))) && (
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() => {
+                          setManaged(account);
+                          setInvitation(null);
+                        }}
+                      >
+                        Gestionar cuenta
+                      </button>
+                    )}
+                    {canAssign && account.canAssignDirector && (
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() => setSelected(account)}
+                      >
+                        Designar Director
+                      </button>
+                    )}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+        {accounts && accounts.total === 0 && (
+          <p>
+            {searchQuery
+              ? 'No encontramos cuentas para esta búsqueda.'
+              : 'No hay cuentas disponibles para tu perfil.'}
+          </p>
+        )}
+        {accounts && (
+          <nav aria-label="Páginas de cuentas">
+            <button
+              type="button"
+              disabled={busy || accounts.page === 1}
+              onClick={() => {
+                void load(accounts.page - 1);
+              }}
+            >
+              Anterior
+            </button>
+            <span>Página {accounts.page}</span>
+            <button
+              type="button"
+              disabled={
+                busy || accounts.page * accounts.pageSize >= accounts.total
+              }
+              onClick={() => {
+                void load(accounts.page + 1);
+              }}
+            >
+              Siguiente
+            </button>
+          </nav>
+        )}
+      </section>
       {managed && (
         <AccountEditor
           key={managed.accountId}
@@ -409,6 +353,6 @@ export function AccountsPanel({
           </button>
         </fieldset>
       )}
-    </section>
+    </div>
   );
 }

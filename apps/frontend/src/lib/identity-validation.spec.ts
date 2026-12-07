@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import {
   getEmailError,
+  getIdentityDocumentError,
+  getIdentityDocumentNumberError,
+  getIdentityDocumentComplementError,
+  combineIdentityDocument,
+  normalizeIdentityDocument,
   getNameError,
   normalizeName,
   getNewPasswordError,
@@ -14,6 +19,41 @@ import {
 } from './identity-validation';
 
 describe('Identity form validation', () => {
+  it('validates the two document inputs independently and composes the canonical number', () => {
+    expect(combineIdentityDocument(' 00123 ', ' 1a ')).toBe('00123-1A');
+    expect(combineIdentityDocument(' 00123 ', ' ')).toBe('00123');
+    for (const value of ['12A', '12-1A', '1.2', '１２３', '123 456'])
+      expect(getIdentityDocumentNumberError(value)).toBeDefined();
+    expect(getIdentityDocumentNumberError(' 00123 ')).toBeUndefined();
+    for (const value of ['', ' ', '1a', 'ABC', '123'])
+      expect(getIdentityDocumentComplementError(value)).toBeUndefined();
+    for (const value of ['1 A', '-1A', '1@', 'ñ', '١A'])
+      expect(getIdentityDocumentComplementError(value)).toBeDefined();
+  });
+  it.each([
+    [' 00123456-1a ', '00123456-1A'],
+    ['1234567', '1234567'],
+    ['1'.repeat(60), '1'.repeat(60)],
+  ])(
+    'normalizes CI as text and preserves its leading zeros',
+    (input, expected) => {
+      expect(getIdentityDocumentError(input)).toBeUndefined();
+      expect(normalizeIdentityDocument(input)).toBe(expected);
+    },
+  );
+  it.each([
+    '',
+    ' ',
+    'abc',
+    '123 456',
+    '123-',
+    '123-A-B',
+    '\t123',
+    '123-ñ',
+    '1'.repeat(61),
+  ])('rejects a missing or malformed CI', (input) => {
+    expect(getIdentityDocumentError(input)).toBeDefined();
+  });
   it.each([
     ['  Mari\u0301a   José ', 'María José'],
     [' de  la Cruz ', 'de la Cruz'],

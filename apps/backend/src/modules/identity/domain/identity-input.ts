@@ -1,5 +1,60 @@
 import { IdentityInputError } from './identity-input-error.js';
 
+export const CI_DOCUMENT_TYPE = 'ci';
+
+export function normalizeIdentityDocumentNumber(value: unknown): string {
+  if (typeof value !== 'string' || !value.trim())
+    throw new IdentityInputError('required', 'identityDocNumber is required.');
+  if (hasControlCharacters(value) || !/^[0-9]+$/u.test(value.trim()))
+    throw new IdentityInputError(
+      'invalid_identity_document_number',
+      'identityDocNumber must contain only digits.',
+    );
+  return normalizeIdentityDocument(value);
+}
+
+export function normalizeIdentityDocumentComplement(value: unknown): string {
+  if (value === undefined) return '';
+  if (typeof value !== 'string')
+    throw new IdentityInputError(
+      'invalid_identity_document_complement',
+      'identityDocComplement must be text.',
+    );
+  const complement = value.trim();
+  if (!complement) return '';
+  if (hasControlCharacters(value) || !/^[A-Za-z0-9]+$/u.test(complement))
+    throw new IdentityInputError(
+      'invalid_identity_document_complement',
+      'identityDocComplement must contain only letters and digits.',
+    );
+  if (complement.length > 60)
+    throw new IdentityInputError(
+      'identity_document_too_long',
+      'The complete identity document exceeds the supported length.',
+    );
+  return complement.toUpperCase();
+}
+
+export function normalizeIdentityDocument(value: unknown): string {
+  if (typeof value !== 'string' || !value.trim())
+    throw new IdentityInputError('required', 'identityDocNumber is required.');
+  const document = value.trim();
+  if (document.length > 60)
+    throw new IdentityInputError(
+      'identity_document_too_long',
+      'identityDocNumber exceeds the supported length.',
+    );
+  if (
+    hasControlCharacters(value) ||
+    !/^[0-9]+(?:-[A-Za-z0-9]+)?$/u.test(document)
+  )
+    throw new IdentityInputError(
+      'invalid_identity_document',
+      'Provide a document number with an optional alphanumeric complement separated by a hyphen.',
+    );
+  return document.toUpperCase();
+}
+
 export function hasControlCharacters(value: string): boolean {
   return Array.from(value).some((character) => {
     const code = character.charCodeAt(0);

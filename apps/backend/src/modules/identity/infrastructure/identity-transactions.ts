@@ -43,6 +43,15 @@ export async function safely<T>(work: () => Promise<T>): Promise<T> {
       cause.constraint === 'account_email_normalized_uq'
     )
       throw new IdentityOperationError('email_conflict');
+    if (
+      cause &&
+      typeof cause === 'object' &&
+      'code' in cause &&
+      cause.code === '23505' &&
+      'constraint' in cause &&
+      cause.constraint === 'person_identity_document_uq'
+    )
+      throw new IdentityOperationError('identity_document_conflict');
     throw new IdentityOperationError('unavailable');
   }
 }

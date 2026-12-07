@@ -12,8 +12,8 @@ export class DirectorManagementService {
     private readonly tokens: SessionTokenCodec,
     private readonly delivery?: AccessLinkDelivery,
   ) {}
-  list(actor: IdentityActor, page: number, pageSize: number) {
-    return this.store.list(actor, page, pageSize);
+  list(actor: IdentityActor, page: number, pageSize: number, search = '') {
+    return this.store.list(actor, page, pageSize, search);
   }
   roles(actor: IdentityActor) {
     return this.store.roles(actor);

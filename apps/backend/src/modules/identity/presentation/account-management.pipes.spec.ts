@@ -7,12 +7,15 @@ import {
 describe('Account input validation', () => {
   const invite = new InviteDirectorPipe();
   const candidate = {
+    identityDocNumber: ' 00123456 ',
+    identityDocComplement: ' 1a ',
     givenNames: ' Test ',
     familyNames: ' Candidate ',
     email: ' ADMIN@EXAMPLE.TEST ',
   };
   it('normalizes names and email without accepting protected fields', () => {
     expect(invite.transform(candidate)).toEqual({
+      identityDocNumber: '00123456-1A',
       givenNames: 'Test',
       familyNames: 'Candidate',
       email: 'admin@example.test',
@@ -55,5 +58,37 @@ describe('Account input validation', () => {
       { page: '0' },
     ])
       expect(() => page.transform(value)).toThrow();
+  });
+  it('normalizes a bounded account search and rejects malformed query values', () => {
+    const page = new AccountPagePipe();
+    expect(page.transform({ search: ' Ana   Pérez ', page: '2' })).toEqual({
+      page: 2,
+      pageSize: 20,
+      search: 'Ana Pérez',
+    });
+    for (const search of [['Ana'], null, 3, 'a'.repeat(121), 'Ana\nPérez'])
+      expect(() => page.transform({ search })).toThrow();
+  });
+  it('validates CI digits and the optional complement independently', () => {
+    for (const identityDocComplement of [undefined, '', ' '])
+      expect(
+        invite.transform({ ...candidate, identityDocComplement })
+          .identityDocNumber,
+      ).toBe('00123456');
+    for (const identityDocNumber of ['123-A', '123.45', '123 abc'])
+      expect(() =>
+        invite.transform({ ...candidate, identityDocNumber }),
+      ).toThrow();
+    for (const identityDocComplement of ['1 A', '1@', '-1A', 123, null])
+      expect(() =>
+        invite.transform({ ...candidate, identityDocComplement }),
+      ).toThrow();
+    expect(() =>
+      invite.transform({
+        ...candidate,
+        identityDocNumber: '1'.repeat(60),
+        identityDocComplement: 'A',
+      }),
+    ).toThrow();
   });
 });

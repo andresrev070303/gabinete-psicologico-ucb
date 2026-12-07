@@ -49,13 +49,31 @@ describe('Account management API', () => {
     fetchMock.mockResolvedValueOnce(Response.json(invited));
     expect(
       await inviteDirector(
-        { givenNames: 'Test', familyNames: 'Candidate', email: account.email },
+        {
+          givenNames: 'Test',
+          familyNames: 'Candidate',
+          email: account.email,
+          identityDocNumber: '1234567',
+        },
         new AbortController().signal,
       ),
     ).toEqual(invited);
     expect(String(fetchMock.mock.calls[0]![0])).toContain(
       '/accounts/director-invitations',
     );
+  });
+  it('encodes the account search independently from pagination', async () => {
+    fetchMock.mockResolvedValueOnce(
+      Response.json({ items: [], page: 2, pageSize: 20, total: 0 }),
+    );
+    await listAccounts(
+      2,
+      new AbortController().signal,
+      'ana+equipo@example.test',
+    );
+    const url = new URL(String(fetchMock.mock.calls[0]![0]));
+    expect(url.searchParams.get('search')).toBe('ana+equipo@example.test');
+    expect(url.searchParams.get('page')).toBe('2');
   });
   it('posts a one-use activation credential in the body and never in the URL', async () => {
     fetchMock.mockResolvedValueOnce(new Response(null, { status: 204 }));
@@ -83,6 +101,7 @@ describe('Account management API', () => {
   it.each([
     [403, 'reauthentication_required', 'cierra sesión e ingresa nuevamente'],
     [409, 'email_conflict', 'Ya existe una cuenta'],
+    [409, 'identity_document_conflict', 'Ya existe una persona con este CI.'],
     [400, 'invalid_activation', 'inválido, venció o ya fue utilizado'],
     [503, 'unavailable', 'no está disponible temporalmente'],
     [401, 'unauthenticated', 'Tu sesión venció'],

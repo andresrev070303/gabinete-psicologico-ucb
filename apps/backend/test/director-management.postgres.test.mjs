@@ -8,6 +8,7 @@ import {
 } from './helpers/identity-fixture.mjs';
 
 let fixture, app, administrator, adminCookie, adminSession;
+let nextDocument = 1000000;
 function signIn(email = 'administrator@example.test', instance = app) {
   return request(instance.getHttpServer())
     .post('/auth/sign-in')
@@ -27,6 +28,7 @@ function post(path, body, credential = adminCookie, instance = app) {
 async function invite(address = `candidate-${randomUUID()}@example.test`) {
   return (
     await post('/accounts/director-invitations', {
+      identityDocNumber: String(nextDocument++),
       givenNames: 'Test',
       familyNames: 'Candidate',
       email: address,
@@ -109,6 +111,7 @@ test('rolls back person creation if a normalized email is already reserved', asy
     .rows[0].count;
   await post('/accounts/director-invitations', {
     givenNames: 'Duplicate',
+    identityDocNumber: String(nextDocument++),
     familyNames: 'Person',
     email: invited.account.email.toUpperCase(),
   }).expect(409);
@@ -116,6 +119,117 @@ test('rolls back person creation if a normalized email is already reserved', asy
     (await fixture.owner.query('SELECT count(*) FROM core.person')).rows[0]
       .count,
   ).toBe(before);
+});
+
+test('requires CI and persists its normalized complement without changing the names', async () => {
+  const input = {
+    givenNames: 'Ana',
+    familyNames: 'Pérez',
+    email: `ci-${randomUUID()}@example.test`,
+  };
+  const missing = await post('/accounts/director-invitations', input).expect(
+    400,
+  );
+  expect(missing.body.fieldErrors).toEqual({ identityDocNumber: 'required' });
+  const created = await post('/accounts/director-invitations', {
+    ...input,
+    identityDocNumber: ' 00123456 ',
+    identityDocComplement: ' 1a ',
+  }).expect(201);
+  expect(created.body.account.identityDocNumber).toBe('00123456-1A');
+  const saved = await fixture.owner.query(
+    'SELECT p.identity_doc_type,p.identity_doc_number FROM core.person p JOIN iam.account a ON a.person_id=p.id WHERE a.id=$1',
+    [created.body.account.accountId],
+  );
+  expect(saved.rows[0]).toEqual({
+    identity_doc_type: 'ci',
+    identity_doc_number: '00123456-1A',
+  });
+  const before = await fixture.owner.query('SELECT count(*) FROM core.person');
+  const duplicate = await post('/accounts/director-invitations', {
+    ...input,
+    email: `ci-${randomUUID()}@example.test`,
+    identityDocNumber: '00123456',
+    identityDocComplement: '1a',
+  }).expect(409);
+  expect(duplicate.body.code).toBe('identity_document_conflict');
+  expect(
+    (await fixture.owner.query('SELECT count(*) FROM core.person')).rows,
+  ).toEqual(before.rows);
+});
+
+test('serializes duplicate CI invitations without leaving partial accounts', async () => {
+  const identityDocNumber = String(nextDocument++);
+  const before = (await fixture.owner.query('SELECT count(*) FROM iam.account'))
+    .rows[0].count;
+  const outcomes = await Promise.all(
+    [1, 2].map(() =>
+      post('/accounts/director-invitations', {
+        givenNames: 'Ana',
+        familyNames: 'Pérez',
+        identityDocNumber,
+        email: `concurrent-${randomUUID()}@example.test`,
+      }),
+    ),
+  );
+  expect(
+    outcomes
+      .map((response) => response.status)
+      .sort((left, right) => left - right),
+  ).toEqual([201, 409]);
+  expect(outcomes.find((response) => response.status === 409).body.code).toBe(
+    'identity_document_conflict',
+  );
+  expect(
+    Number(
+      (await fixture.owner.query('SELECT count(*) FROM iam.account')).rows[0]
+        .count,
+    ),
+  ).toBe(Number(before) + 1);
+});
+
+test('searches account names, email and CI before counting and paginating, treating special characters literally', async () => {
+  const marker = `search-${randomUUID()}`;
+  const created = [];
+  for (const familyNames of ['Única', 'Compartida']) {
+    const response = await post('/accounts/director-invitations', {
+      givenNames: 'Lucía',
+      familyNames,
+      email: `${marker}-${created.length}@example.test`,
+      identityDocNumber: String(nextDocument++),
+      identityDocComplement: '1a',
+    }).expect(201);
+    created.push(response.body.account);
+  }
+  const find = (search, page = 1) =>
+    request(app.getHttpServer())
+      .get('/accounts')
+      .query({ search, page, pageSize: 1 })
+      .set('Cookie', adminCookie)
+      .expect(200);
+  const first = await find(marker);
+  const second = await find(marker, 2);
+  expect(first.body.total).toBe(2);
+  expect(second.body.total).toBe(2);
+  expect(first.body.items).toHaveLength(1);
+  expect(second.body.items).toHaveLength(1);
+  expect(first.body.items[0].familyNames).toBe('Compartida');
+  expect(second.body.items[0].familyNames).toBe('Única');
+  expect(first.body.items[0].accountId).not.toBe(
+    second.body.items[0].accountId,
+  );
+  for (const search of [
+    created[0].identityDocNumber.toLowerCase(),
+    created[0].email.toUpperCase(),
+    'lucía única',
+    'LUCI\u0301A U\u0301NICA',
+  ]) {
+    const found = await find(search);
+    expect(found.body.total, search).toBe(1);
+    expect(found.body.items[0].accountId).toBe(created[0].accountId);
+  }
+  for (const search of ['%', '_', "' OR true--"])
+    expect((await find(search)).body.total).toBe(0);
 });
 test('activates once without issuing a browser session and attributes password changes to a closed action session', async () => {
   const invited = await invite();
@@ -284,6 +398,7 @@ test('requires fresh password authentication before sensitive account operations
   const denied = await post('/accounts/director-invitations', {
     givenNames: 'Test',
     familyNames: 'Fresh',
+    identityDocNumber: String(nextDocument++),
     email: 'fresh@example.test',
   }).expect(403);
   expect(denied.body.code).toBe('reauthentication_required');

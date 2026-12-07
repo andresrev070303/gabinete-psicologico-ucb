@@ -163,9 +163,14 @@ async function request<T>(
     throw new Error('El servicio devolvió datos de prácticas inesperados.');
   return body;
 }
-function pagePath(resource: string, cursor: string | null): string {
+function pagePath(
+  resource: string,
+  cursor: string | null,
+  search = '',
+): string {
   const query = new URLSearchParams({ limit: '20' });
   if (cursor) query.set('cursor', cursor);
+  if (search) query.set('search', search);
   return `${resource}?${query}`;
 }
 const id = encodeURIComponent;
@@ -187,10 +192,22 @@ function isPractitioner(value: unknown): value is Practitioner {
 }
 export const initializeOwnPlacement = (signal: AbortSignal) =>
   request('my-placement', signal, isPlacement, 'POST', {});
-export const listPractitioners = (cursor: string | null, signal: AbortSignal) =>
-  request(pagePath('practitioners', cursor), signal, isPage(isPractitioner));
-export const listPlacements = (cursor: string | null, signal: AbortSignal) =>
-  request(pagePath('placements', cursor), signal, isPage(isPlacement));
+export const listPractitioners = (
+  cursor: string | null,
+  signal: AbortSignal,
+  search = '',
+) =>
+  request(
+    pagePath('practitioners', cursor, search),
+    signal,
+    isPage(isPractitioner),
+  );
+export const listPlacements = (
+  cursor: string | null,
+  signal: AbortSignal,
+  search = '',
+) =>
+  request(pagePath('placements', cursor, search), signal, isPage(isPlacement));
 export const listOwnPlacements = (cursor: string | null, signal: AbortSignal) =>
   request(pagePath('my-placements', cursor), signal, isPage(isPlacement));
 export const getPlacement = (placementId: string, signal: AbortSignal) =>

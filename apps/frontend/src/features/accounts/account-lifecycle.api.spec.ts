@@ -27,6 +27,7 @@ describe('Account lifecycle API', () => {
     vi.unstubAllEnvs();
   });
   const input = {
+    identityDocNumber: '1234567',
     givenNames: 'Test',
     familyNames: 'User',
     email: 'test@example.test',

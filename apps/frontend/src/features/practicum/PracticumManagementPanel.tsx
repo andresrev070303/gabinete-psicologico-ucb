@@ -19,6 +19,7 @@ import { PlacementForms } from './PlacementForms';
 import { PracticeWorkspace } from './PracticeWorkspace';
 import { ActivityDialog } from './ActivityDialog';
 import type { Placement, Practitioner } from './practicum.types';
+import { ListSearch } from '../../components/ListSearch';
 
 export function PracticumManagementPanel({
   identity,
@@ -27,14 +28,19 @@ export function PracticumManagementPanel({
 }) {
   const manage = canManagePractice(identity);
   const [cursor, setCursor] = useState<string | null>(null);
+  const [search, setSearch] = useState('');
+  const searchPractitioners = useCallback((query: string) => {
+    setSearch(query);
+    setCursor(null);
+  }, []);
   const [selected, setSelected] = useState<Placement | null>(null);
   const [editing, setEditing] = useState<Placement | null>(null);
   const [assigning, setAssigning] = useState<Placement | 'new' | null>(null);
   const action = usePracticumMutation();
   const load = useCallback(
     async (signal: AbortSignal) => {
-      if (manage) return listPractitioners(cursor, signal);
-      const page = await listPlacements(cursor, signal);
+      if (manage) return listPractitioners(cursor, signal, search);
+      const page = await listPlacements(cursor, signal, search);
       return {
         ...page,
         items: page.items.map(({ id, ...profile }) => ({
@@ -43,7 +49,7 @@ export function PracticumManagementPanel({
         })),
       };
     },
-    [manage, cursor],
+    [manage, cursor, search],
   );
   const resource = usePracticumResource(load);
   async function open(
@@ -92,19 +98,14 @@ export function PracticumManagementPanel({
     );
   return (
     <section className="practice-feature">
-      <div className="practice-section-header">
-        <div>
-          <h2>
-            {manage
-              ? 'Practicantes del Gabinete'
-              : 'Prácticas bajo tu supervisión'}
-          </h2>
-          <p>
-            Consulta las horas por persona, en orden alfabético. No se requiere
-            otra inscripción.
-          </p>
-        </div>
-        <div className="practice-actions">
+      <header className="list-toolbar">
+        <ListSearch
+          label="Buscar practicantes"
+          placeholder="Nombre o correo"
+          onSearch={searchPractitioners}
+          initialQuery={search}
+        />
+        <div className="list-actions">
           <button
             type="button"
             disabled={resource.busy}
@@ -124,7 +125,7 @@ export function PracticumManagementPanel({
             </button>
           )}
         </div>
-      </div>
+      </header>
       {resource.error && <p role="alert">{resource.error}</p>}
       {action.error && <p role="alert">{action.error}</p>}
       {editing && (
@@ -151,7 +152,7 @@ export function PracticumManagementPanel({
             <caption>Practicantes del Gabinete</caption>
             <thead>
               <tr>
-                <th>Practicante</th>
+                <th aria-sort="ascending">Practicante</th>
                 <th>Estado</th>
                 <th>Total de horas</th>
                 <th>Acciones</th>
@@ -217,12 +218,12 @@ export function PracticumManagementPanel({
             </tbody>
           </table>
         </div>
-        {resource.busy && !resource.data && (
-          <p role="status">Cargando practicantes…</p>
-        )}
+        {resource.busy && <p role="status">Cargando practicantes…</p>}
         {resource.data?.items.length === 0 && (
           <p className="practice-empty">
-            Todavía no hay cuentas de practicantes en tu ámbito.
+            {search
+              ? 'No encontramos practicantes para esta búsqueda.'
+              : 'Todavía no hay cuentas de practicantes en tu ámbito.'}
           </p>
         )}
         <div className="practice-pagination">

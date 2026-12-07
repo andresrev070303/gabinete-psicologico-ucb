@@ -15,6 +15,7 @@ export class IdentityExceptionFilter implements ExceptionFilter {
       forbidden: 403,
       not_found: 404,
       email_conflict: 409,
+      identity_document_conflict: 409,
       invalid_candidate: 409,
       invalid_activation: 400,
       invalid_state: 409,

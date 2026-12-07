@@ -35,7 +35,15 @@ compatibilidad con los registros anteriores, el código conserva internamente un
 clasificación; las actividades nuevas de este flujo usan `other`.
 
 La Dirección abre **Practicantes** y ve las cuentas de Auxiliar/pasante y Tesista
-en orden alfabético, aunque aún no tengan horas. **Crear actividad** abre el mismo
+en orden alfabético, aunque aún no tengan horas. El buscador y las acciones están
+fuera de la tarjeta de la tabla; el buscador actualiza las coincidencias por nombre
+o correo al escribir, tras 300 ms de pausa. `GET /practicum/practitioners` y
+`GET /practicum/placements` aceptan `search` opcional (máximo 120 caracteres),
+normalizado a NFC y con espacios externos y repetidos recortados. Filtran antes
+de paginar y conservan los permisos existentes. El orden por nombre completo usa
+la colación española `es-x-icu`, con ID de desempate y la misma comparación en
+el cursor; tildes y ñ se ordenan sin modificar los nombres almacenados.
+**Crear actividad** abre el mismo
 formulario con un campo adicional: **Practicante**. También puede usar **Asignar
 actividad** en la fila de una persona. Esta operación prepara una actividad para
 el destinatario; no inicia un cronómetro como si el Director fuera el estudiante.

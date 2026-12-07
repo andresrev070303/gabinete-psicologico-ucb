@@ -209,6 +209,10 @@ letras Unicode, guiones y apóstrofos y rechazan números y otros símbolos, con
 un máximo de 160 caracteres normalizados. Invitaciones y edición de cuentas
 devuelven errores por campo: obligatorio, formato inválido o exceso de longitud.
 
+Las nuevas invitaciones de Director y personal operativo exigen `identityDocNumber` (CI, solo dígitos ASCII) y admiten `identityDocComplement` opcional (letras ASCII y dígitos, sin espacios internos ni símbolos). El backend valida ambas partes por separado, recorta espacios externos, convierte el complemento a mayúsculas y compone `número-complemento` cuando este existe. Se guarda como texto en `core.person`, con `identity_doc_type = 'ci'`, conservando ceros iniciales y el máximo técnico existente de 60 caracteres para el documento completo. No se valida contra SEGIP. Los duplicados se resuelven mediante `person_identity_document_uq`; una colisión devuelve HTTP 409 con `code: identity_document_conflict` y revierte la transacción. El listado autorizado incluye `identityDocNumber`, que es nulo para cuentas sin CI. No se agrega una migración ni un `NOT NULL` global sobre la tabla compartida de personas; el bootstrap y las cuentas existentes conservan su comportamiento. Completar los documentos previos requiere datos reales y se atiende por separado.
+
+`GET /accounts` admite `search` opcional, de hasta 120 caracteres. Se normaliza a NFC, se recortan los extremos y se reducen espacios repetidos. Busca una subcadena literal por nombres, apellidos, correo o CI completo, sin distinguir mayúsculas; `%` y `_` no actúan como comodines. El mismo filtro se aplica al total y a la página y se combina con el alcance de permisos existente. Las comparaciones usan la collation ICU predefinida `pg_catalog."und-x-icu"`, comprobada en la conexión configurada, para tratar las mayúsculas Unicode de forma consistente, incluso en instalaciones cuya locale por defecto es C. Consulta la [documentación de PostgreSQL sobre collations](https://www.postgresql.org/docs/15/collation.html).
+
 Persona, cuenta, roles, permisos y concesiones se guardan en una sola transacción.
 La auditoría utiliza el actor de sistema `bootstrap-first-admin` y una petición UUID,
 porque la primera cuenta todavía no tiene una sesión humana. No se crea una sesión
@@ -290,6 +294,8 @@ Endpoints implementados:
 | `POST /auth/password-change`                    | Verifica la contraseña actual, cambia y revoca sesiones; 204.                                                      |
 | `GET, PUT /auth/contact`                        | Lee o actualiza sólo el teléfono propio.                                                                           |
 | `GET /identity-audit`                           | Metadatos de identidad paginados con alcance aplicado en SQL.                                                      |
+
+`GET /accounts` ordena por nombre completo antes de aplicar página y tamaño. Los listados de cuentas, practicantes y registros institucionales utilizan la colación española `pg_catalog."es-x-icu"`, con identificadores como desempate estable. La comparación del cursor usa exactamente el mismo criterio que `ORDER BY`. Se requiere PostgreSQL con ICU, también utilizado por la búsqueda Unicode; no se agrega una migración. Referencia: [colaciones de PostgreSQL](https://www.postgresql.org/docs/15/collation.html).
 
 La credencial aleatoria se almacena como SHA-256 en PostgreSQL. El UUID de sesión
 es sólo un identificador de auditoría. La cookie usa `Secure` y prefijo `__Host-`

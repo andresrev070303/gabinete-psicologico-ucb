@@ -44,9 +44,13 @@ export class InviteOperationalPipe implements PipeTransform {
       'familyNames',
       'email',
       'roleCodes',
+      'identityDocNumber',
+      'identityDocComplement',
     ]);
     return validated(() => ({
       ...new InviteDirectorPipe().transform({
+        identityDocNumber: input.identityDocNumber,
+        identityDocComplement: input.identityDocComplement,
         givenNames: input.givenNames,
         familyNames: input.familyNames,
         email: input.email,

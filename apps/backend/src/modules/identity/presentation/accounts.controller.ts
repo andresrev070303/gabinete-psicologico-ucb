@@ -36,12 +36,14 @@ export class AccountsController {
     @CurrentUser() user: PublicIdentity,
     @CurrentSession() session: PublicSession,
     @Req() request: Request,
-    @Query(AccountPagePipe) page: { page: number; pageSize: number },
+    @Query(AccountPagePipe)
+    page: { page: number; pageSize: number; search?: string },
   ) {
     return this.accounts.list(
       actor(user, session, request),
       page.page,
       page.pageSize,
+      page.search,
     );
   }
   @Post('director-invitations')

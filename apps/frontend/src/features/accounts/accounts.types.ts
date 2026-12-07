@@ -1,4 +1,5 @@
 export type AccountSummary = Readonly<{
+  identityDocNumber?: string | null;
   accountId: string;
   email: string;
   givenNames: string;
@@ -47,6 +48,8 @@ export type IdentityAuditPage = Readonly<{
   pageSize: number;
 }>;
 export type InviteDirectorInput = Readonly<{
+  identityDocNumber: string;
+  identityDocComplement?: string;
   givenNames: string;
   familyNames: string;
   email: string;

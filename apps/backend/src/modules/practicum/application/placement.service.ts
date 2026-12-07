@@ -1,6 +1,7 @@
 import type {
   NewPlacement,
   PageQuery,
+  PlacementQuery,
   PlacementChange,
   PracticumActor,
   PracticumStore,
@@ -12,7 +13,7 @@ export class PlacementService {
   catalog(actor: PracticumActor) {
     return this.store.run(actor, 'manage', (unit) => unit.catalog());
   }
-  directory(actor: PracticumActor, query: PageQuery) {
+  directory(actor: PracticumActor, query: PlacementQuery) {
     return this.store.run(actor, 'manage', (unit) => unit.directory(query));
   }
   initializeOwn(actor: PracticumActor) {
@@ -21,7 +22,7 @@ export class PlacementService {
       return unit.ensurePlacement(actor.accountId);
     });
   }
-  list(actor: PracticumActor, query: PageQuery) {
+  list(actor: PracticumActor, query: PlacementQuery) {
     return this.store.run(actor, 'read', (unit) => unit.listPlacements(query));
   }
   own(actor: PracticumActor, query: PageQuery) {

@@ -21,7 +21,10 @@ function account(value: unknown): value is AccountSummary {
     ) &&
     Array.isArray(value.roles) &&
     value.roles.every((role: unknown) => typeof role === 'string') &&
-    typeof value.canAssignDirector === 'boolean'
+    typeof value.canAssignDirector === 'boolean' &&
+    (value.identityDocNumber === undefined ||
+      value.identityDocNumber === null ||
+      typeof value.identityDocNumber === 'string')
   );
 }
 export async function check(response: Response): Promise<void> {
@@ -40,6 +43,14 @@ export async function check(response: Response): Promise<void> {
   if (response.status === 409 && record(body) && body.code === 'email_conflict')
     throw new IdentityValidationError({
       email: 'Ya existe una cuenta con este correo electrónico.',
+    });
+  if (
+    response.status === 409 &&
+    record(body) &&
+    body.code === 'identity_document_conflict'
+  )
+    throw new IdentityValidationError({
+      identityDocNumber: 'Ya existe una persona con este CI.',
     });
   if (
     response.status === 400 &&
@@ -73,9 +84,10 @@ export async function check(response: Response): Promise<void> {
 export async function listAccounts(
   page: number,
   signal: AbortSignal,
+  search = '',
 ): Promise<AccountPage> {
   const response = await apiRequest(
-    `accounts?page=${page}&pageSize=20`,
+    `accounts?page=${page}&pageSize=20${search ? `&search=${encodeURIComponent(search)}` : ''}`,
     { method: 'GET' },
     signal,
   );
