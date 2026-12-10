@@ -42,7 +42,7 @@ export function WorkspaceContent({
 }: WorkspaceContentProps) {
   switch (current.id) {
     case 'agenda':
-      return <AgendaCalendar />;
+      return <AgendaCalendar key={identity.accountId} identity={identity} />;
     case 'institutional':
       if (canReadInstitutional(identity))
         return (

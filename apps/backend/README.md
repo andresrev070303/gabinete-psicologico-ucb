@@ -27,6 +27,14 @@ Backend del Gabinete de Servicios Psicológicos UCB. Monolito modular por domini
 con capas internas y API REST sobre HTTPS. El código de identidad se organiza en
 `src/modules/identity/domain`, `application`, `infrastructure` y `presentation`.
 
+## Agenda compartida y reservas de ambientes
+
+La agenda incorpora vistas de semana y mes, reservas mediante modal y permisos
+para Dirección, Psicólogos y Auxiliares/pasantes. Aplica `0009_room_reservations.sql`
+mediante `npm run db:migrate` antes de desplegar. Consulta las [reglas, pasos de Neon
+y casos ficticios de desarrollo](docs/agenda.md). No repitas el bootstrap ni
+publiques pacientes de prueba en producción.
+
 ## Gestión de prácticas: siguiente paso en development
 
 La gestión de prácticas ya incluye actividades y horas en dos pestañas del mismo módulo, cronómetro persistente

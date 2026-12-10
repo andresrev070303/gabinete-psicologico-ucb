@@ -99,23 +99,50 @@ describe('Workspace screens', () => {
     expect(fetcher).toHaveBeenCalledOnce();
     expect(String(fetcher.mock.calls[0]![0])).toContain('/api/accounts?page=1');
   });
-  it.each(['director', 'psychologist'])(
-    'opens the calendar in the %s workspace without requesting business data',
-    (role) => {
-      render(
-        <Workspace {...props()} identity={{ ...director, roles: [role] }} />,
+  it.each(['director', 'psychologist', 'assistant'])(
+    'loads shared reservations only when the %s calendar is opened',
+    async (role) => {
+      fetcher.mockImplementation(async (input) =>
+        Response.json(
+          String(input).includes('/agenda/rooms')
+            ? []
+            : String(input).includes('/holidays')
+              ? {
+                  items: [],
+                  nationalStatus: 'available',
+                  nationalUpdatedAt: null,
+                  departmentalStatus: 'available',
+                  departmentalUpdatedAt: null,
+                }
+              : { items: [], nextCursor: null },
+        ),
       );
+      render(
+        <Workspace
+          {...props()}
+          identity={{
+            ...director,
+            roles: [role],
+            permissions: ['agenda.read', 'agenda.reserve_own'],
+          }}
+        />,
+      );
+      expect(fetcher).not.toHaveBeenCalled();
       fireEvent.click(navigation().getByRole('button', { name: 'Mi agenda' }));
       expect(
-        screen.getByRole('region', { name: 'Calendario de mi agenda' }),
+        screen.getByRole('region', {
+          name: 'Calendario compartido de ambientes',
+        }),
       ).toBeDefined();
-      expect(screen.getByRole('table')).toBeDefined();
+      await screen.findByText(
+        'No hay ambientes habilitados para reservar. Consulta con Dirección.',
+      );
       expect(
         screen.queryByRole('heading', {
           name: 'Estamos preparando este espacio',
         }),
       ).toBeNull();
-      expect(fetcher).not.toHaveBeenCalled();
+      expect(fetcher).toHaveBeenCalledTimes(3);
     },
   );
 

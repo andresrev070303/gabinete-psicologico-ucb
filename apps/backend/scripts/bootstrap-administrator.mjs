@@ -95,6 +95,7 @@ async function main() {
     });
     await pool.query('SELECT practicum.install_access_catalog()');
     await pool.query('SELECT projects.install_access_catalog()');
+    await pool.query('SELECT agenda.install_booking_catalog()');
     stdout.write(
       `Administrator created: ${identity.email}\nAccount ID: ${identity.accountId}\n`,
     );

@@ -1,6 +1,7 @@
 import type { IconName } from '../../components/Icon';
 import type { AuthenticatedIdentity } from '../auth/auth.types';
 import { canReadInstitutional } from '../institutional/institutional-access';
+import { canReadAgenda } from '../agenda/agenda-access';
 import {
   canManagePractice,
   canReadOwnPractice,
@@ -51,7 +52,7 @@ const upcomingItems: Readonly<
   },
   agenda: {
     label: 'Mi agenda',
-    description: 'Consulta el calendario y navega entre los meses.',
+    description: 'Consulta y reserva los ambientes del Gabinete.',
     icon: 'calendar',
   },
   cases: {
@@ -119,7 +120,7 @@ const sectionsByRole: Readonly<Record<string, readonly WorkspaceSection[]>> = {
     'supervisions',
     'institutional',
   ],
-  assistant: ['hours', 'my-practice', 'cases', 'institutional'],
+  assistant: ['hours', 'my-practice', 'agenda', 'cases', 'institutional'],
   degree_student: [
     'project',
     'hours',
@@ -159,7 +160,7 @@ export function getNavigation(
     if (item) {
       const available =
         id === 'agenda'
-          ? true
+          ? canReadAgenda(identity)
           : id === 'institutional'
             ? canReadInstitutional(identity)
             : id === 'practicum'

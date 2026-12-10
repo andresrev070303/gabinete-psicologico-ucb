@@ -32,12 +32,13 @@ describe('Workspace navigation', () => {
       expect(items.find((item) => item.id === 'system')).toBeUndefined();
     },
   );
-  it.each(['director', 'psychologist'])(
+  it.each(['director', 'psychologist', 'assistant'])(
     'enables the calendar for the existing %s agenda',
     (role) => {
       expect(
-        getNavigation(identity([role])).find((item) => item.id === 'agenda')
-          ?.available,
+        getNavigation(identity([role], ['agenda.read'])).find(
+          (item) => item.id === 'agenda',
+        )?.available,
       ).toBe(true);
     },
   );

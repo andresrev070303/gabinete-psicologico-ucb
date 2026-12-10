@@ -231,7 +231,18 @@ test('upgrades an existing installation without replacing the administrator, pas
       'SELECT (SELECT count(*)::int FROM iam.role) AS roles,(SELECT count(*)::int FROM iam.permission) AS permissions,(SELECT count(*)::int FROM iam.role_permission) AS grants',
     )
   ).rows[0];
-  expect(catalog).toEqual({ roles: 5, permissions: 22, grants: 32 });
+  expect(catalog).toEqual({ roles: 5, permissions: 26, grants: 40 });
+  const agendaGrants = (
+    await owner.query(
+      `SELECT r.code AS role,p.code AS permission FROM iam.role_permission rp JOIN iam.role r ON r.id=rp.role_id JOIN iam.permission p ON p.id=rp.permission_id WHERE p.code LIKE 'agenda.%' AND rp.revoked_at IS NULL ORDER BY r.code,p.code`,
+    )
+  ).rows;
+  expect(agendaGrants).toHaveLength(8);
+  expect(
+    agendaGrants.some((grant) =>
+      ['administrator', 'degree_student'].includes(grant.role),
+    ),
+  ).toBe(false);
   const session = (
     await owner.query(
       'SELECT account_id,session_kind FROM iam.auth_session WHERE id=$1',

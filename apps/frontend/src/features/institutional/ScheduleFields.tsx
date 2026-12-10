@@ -1,6 +1,6 @@
-import { clockPattern, formatClockInput } from './institutional.schedule';
 import type { ScheduleInput } from './institutional.schedule';
 import { FormField } from '../../components/FormField';
+import { ClockInput } from '../../components/ClockInput';
 import { RequiredMark } from '../../components/RequiredMark';
 
 type ScheduleFieldsProps = Readonly<{
@@ -51,24 +51,12 @@ export function ScheduleFields({
         </FormField>
         <FormField label="Hora" required={needsSchedule} error={timeError}>
           {(props) => (
-            <input
+            <ClockInput
               {...props}
-              type="text"
-              inputMode="numeric"
               aria-label={`Hora de ${suffix}`}
               value={value.time}
-              placeholder="HH:mm"
-              pattern={clockPattern}
-              minLength={5}
-              maxLength={5}
-              title="Usa el formato de 24 horas, de 00:00 a 23:59; por ejemplo, 09:00 o 15:00"
               required={needsSchedule}
-              onChange={(event) => {
-                onChange({
-                  ...value,
-                  time: formatClockInput(event.target.value, value.time),
-                });
-              }}
+              onChange={(time) => onChange({ ...value, time })}
             />
           )}
         </FormField>

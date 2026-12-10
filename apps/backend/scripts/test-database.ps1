@@ -1,3 +1,4 @@
+param([string[]]$TestFile = @())
 $ErrorActionPreference = 'Stop'
 $taskBackend = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..')).Path
 $taskBin = if ($env:PG_BIN) { $env:PG_BIN } else { 'C:\Program Files\PostgreSQL\18\bin' }
@@ -34,7 +35,17 @@ try {
   if ($LASTEXITCODE -ne 0) { throw 'Failed to start the private PostgreSQL test cluster.' }
   $taskStarted = $true
   $env:TEST_DATABASE_URL = "postgresql://gabinete_test@127.0.0.1:$taskPort/postgres"
-  & npm run test:db:ci
+  if ($TestFile.Count -gt 0) {
+    foreach ($taskTest in $TestFile) {
+      $taskResolvedTest = [IO.Path]::GetFullPath((Join-Path $taskBackend $taskTest))
+      if (-not $taskResolvedTest.StartsWith((Join-Path $taskBackend 'test') + [IO.Path]::DirectorySeparatorChar, [StringComparison]::OrdinalIgnoreCase) -or -not $taskResolvedTest.EndsWith('.postgres.test.mjs')) {
+        throw 'Focused PostgreSQL tests must be test/*.postgres.test.mjs files.'
+      }
+    }
+    & node ./node_modules/vitest/vitest.mjs run --config ./vitest.config.postgres.ts @TestFile
+  } else {
+    & npm run test:db:ci
+  }
   $taskCode = $LASTEXITCODE
 } finally {
   $env:TEST_DATABASE_URL = $taskPreviousUrl

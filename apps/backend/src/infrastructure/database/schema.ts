@@ -677,6 +677,10 @@ export const sessionStatusHistoryInCare = care.table("session_status_history", {
 ]);
 
 export const appointmentInAgenda = agenda.table("appointment", {
+	isRoomReservation: boolean("is_room_reservation").default(false).notNull(),
+	operationalNote: varchar("operational_note", { length: 500 }),
+	versionNo: integer("version_no").default(1).notNull(),
+	requestFingerprint: varchar("request_fingerprint", { length: 64 }),
 	id: uuid().defaultRandom().primaryKey().notNull(),
 	caseId: uuid("case_id"),
 	roomId: uuid("room_id"),
@@ -693,6 +697,8 @@ export const appointmentInAgenda = agenda.table("appointment", {
 	createdAt: timestamp("created_at", { withTimezone: true, mode: 'string' }).defaultNow().notNull(),
 	updatedAt: timestamp("updated_at", { withTimezone: true, mode: 'string' }).defaultNow().notNull(),
 }, (table) => [
+	index("reservation_page_idx").using("btree", table.startsAt, table.id).where(sql`room_id IS NOT NULL`),
+	check("appointment_version_no_check", sql`version_no>0`),
 	index("appointment_calendar_idx").using("btree", table.startsAt.asc().nullsLast(), table.appointmentStatus.asc().nullsLast()),
 	index("appointment_case_idx").using("btree", table.caseId.asc().nullsLast(), table.startsAt.desc().nullsFirst()),
 	foreignKey({
@@ -721,7 +727,7 @@ export const appointmentInAgenda = agenda.table("appointment", {
 			name: "appointment_updated_by_account_id_fkey"
 		}).onDelete("restrict"),
 	unique("appointment_id_case_id_key").on(table.caseId, table.id),
-	check("appointment_appointment_kind_check", sql`(appointment_kind)::text = ANY ((ARRAY['session'::character varying, 'evaluation'::character varying, 'interview'::character varying, 'practice'::character varying, 'workshop'::character varying, 'institutional'::character varying, 'other'::character varying])::text[])`),
+	check("appointment_appointment_kind_check", sql`(appointment_kind)::text = ANY ((ARRAY['consultation'::character varying, 'session'::character varying, 'evaluation'::character varying, 'interview'::character varying, 'practice'::character varying, 'workshop'::character varying, 'institutional'::character varying, 'other'::character varying])::text[])`),
 	check("appointment_appointment_status_check", sql`(appointment_status)::text = ANY ((ARRAY['scheduled'::character varying, 'confirmed'::character varying, 'completed'::character varying, 'cancelled'::character varying, 'no_show'::character varying])::text[])`),
 	check("appointment_check", sql`ends_at > starts_at`),
 ]);
@@ -1524,6 +1530,7 @@ export const personInCore = core.table("person", {
 ]);
 
 export const roomInAgenda = agenda.table("room", {
+	bookable: boolean().default(false).notNull(),
 	id: uuid().defaultRandom().primaryKey().notNull(),
 	name: varchar({ length: 120 }).notNull(),
 	kind: varchar({ length: 30 }).default('consultation').notNull(),

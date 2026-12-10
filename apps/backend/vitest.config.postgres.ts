@@ -20,6 +20,7 @@ export default defineConfig({
         'src/modules/practicum/**/*.ts',
         'src/modules/institutional/**/*.ts',
         'src/modules/notifications/**/*.ts',
+        'src/modules/agenda/**/*.ts',
       ],
       exclude: ['src/**/*.spec.ts'],
       reportsDirectory: './coverage/postgres',
