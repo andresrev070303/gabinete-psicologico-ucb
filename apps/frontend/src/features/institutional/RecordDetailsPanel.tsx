@@ -1,4 +1,6 @@
 import { useCallback, useState } from 'react';
+import { LoadingIndicator } from '../../components/LoadingIndicator';
+import { useAutoRefresh } from '../../lib/useAutoRefresh';
 import { useAsyncResource } from '../../lib/useAsyncResource';
 import { getRecord } from './institutional.api';
 import {
@@ -35,6 +37,7 @@ export function RecordDetailsPanel({
   const resource = useAsyncResource(load);
   const [editing, setEditing] = useState(false),
     [action, setAction] = useState<RecordAction | null>(null);
+  useAutoRefresh(resource.refresh, !resource.busy && !editing && !action);
   const details =
     resource.data?.record.id === recordKey.id &&
     resource.data.record.kind === recordKey.kind
@@ -71,23 +74,14 @@ export function RecordDetailsPanel({
         <button type="button" onClick={onBack}>
           ← Volver a la lista
         </button>
-        <button
-          type="button"
-          disabled={resource.busy}
-          onClick={() => {
-            void resource.refresh();
-          }}
-        >
-          Actualizar
-        </button>
       </div>
-      {resource.busy && <p role="status">Cargando registro…</p>}
+      {resource.busy && <LoadingIndicator label="Cargando registro" />}
       {resource.error && (
         <p className="feedback" role="alert">
           {resource.error}
         </p>
       )}
-      {record && details && (
+      {!resource.busy && record && details && (
         <>
           <section className="surface-panel institutional-overview">
             <div className="institutional-title-row">

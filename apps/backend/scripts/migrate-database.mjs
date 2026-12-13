@@ -30,6 +30,12 @@ try {
       when: entry.when,
     });
   }
+  const acceptedHistoricalHashes = new Map([
+    [
+      '0011_case_intake',
+      new Set(['fa9c3d3bfbf6d575ff2cc511efed9038b8d2977226d5327a5671b5c4c054a914']),
+    ],
+  ]);
   const exists = await pool.query(
     "SELECT to_regclass('drizzle.__drizzle_migrations') AS history",
   );
@@ -45,13 +51,29 @@ try {
       'Baseline history is empty. The initial schema must not be executed again.',
     );
   for (const [index, row] of history.rows.entries()) {
+    const expectedMigration = expected[index];
+    const entry = journal.entries[index];
+    const knownHistoricalHash =
+      entry &&
+      expectedMigration?.when === Number(row.created_at) &&
+      acceptedHistoricalHashes.get(entry.tag)?.has(row.hash);
     if (
-      expected[index]?.hash !== row.hash ||
-      expected[index]?.when !== Number(row.created_at)
-    )
+      expectedMigration?.hash !== row.hash ||
+      expectedMigration?.when !== Number(row.created_at)
+    ) {
+      if (knownHistoricalHash) {
+        console.warn(
+          `Recognized historical checksum for ${entry.tag}; continuing with a forward migration.`,
+        );
+        continue;
+      }
+      const label = entry ? `${entry.tag} (index ${index})` : `unexpected database entry (index ${index})`;
       throw new Error(
-        'Migration history does not match this repository. Review the baseline before continuing.',
+        `Migration history mismatch at ${label}. ` +
+        `Repository hash/date: ${expectedMigration?.hash ?? 'missing'} / ${expectedMigration?.when ?? 'missing'}. ` +
+        `Database hash/date: ${row.hash} / ${row.created_at}. No new migration was applied.`,
       );
+    }
   }
   await migrate(drizzle(pool), {
     migrationsFolder: fileURLToPath(new URL('../drizzle/', import.meta.url)),

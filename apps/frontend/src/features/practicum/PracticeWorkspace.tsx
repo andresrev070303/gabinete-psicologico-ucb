@@ -1,4 +1,5 @@
 import { useCallback, useId, useRef, useState } from 'react';
+import { LoadingIndicator } from '../../components/LoadingIndicator';
 import type { KeyboardEvent } from 'react';
 import type { AuthenticatedIdentity } from '../auth/auth.types';
 import { canTrackPractice } from './practicum-access';
@@ -11,6 +12,34 @@ import { ActivityDialog } from './ActivityDialog';
 import { usePracticumTimer } from './usePracticumTimer';
 export type PracticeView = 'summary' | 'tasks' | 'hours';
 type WorkspaceTab = 'activities' | 'hours';
+
+export function PracticeWorkspaceLoading({
+  label = 'Cargando registros de práctica',
+  showActions = false,
+}: {
+  label?: string;
+  showActions?: boolean;
+}) {
+  return (
+    <div className="practice-workspace">
+      <div className="practice-workspace-toolbar" aria-hidden="true">
+        <div className="practice-tabs">
+          <button type="button" aria-selected="true" disabled>Actividades</button>
+          <button type="button" aria-selected="false" disabled>Registro de horas</button>
+        </div>
+        {showActions && (
+          <div className="practice-actions">
+            <button type="button" className="primary-button" disabled>Crear</button>
+            <button type="button" disabled>Iniciar</button>
+          </div>
+        )}
+      </div>
+      <section className="practice-tasks surface-panel" aria-busy="true" aria-label="Registros de práctica">
+        <LoadingIndicator label={label} />
+      </section>
+    </div>
+  );
+}
 
 export function PracticeWorkspace({
   placementId,
@@ -53,11 +82,17 @@ export function PracticeWorkspace({
     setTab(next);
     (next === 'activities' ? activitiesTab : hoursTab).current?.focus();
   }
-  if (!placement)
+  if (!placement) {
+    if (!resource.error)
+      return (
+        <PracticeWorkspaceLoading
+          label="Cargando registros de práctica"
+          showActions={canTrackPractice(identity)}
+        />
+      );
     return (
-      <section className="surface-panel">
-        {resource.error ? (
-          <>
+      <div className="practice-workspace">
+          <section className="practice-tasks surface-panel">
             <p role="alert">{resource.error}</p>
             <button
               type="button"
@@ -67,12 +102,10 @@ export function PracticeWorkspace({
             >
               Reintentar práctica
             </button>
-          </>
-        ) : (
-          <p role="status">Cargando práctica…</p>
-        )}
-      </section>
+          </section>
+      </div>
     );
+  }
   const ownProfile = placement.studentAccountId === identity.accountId;
   const canTrack = canTrackPractice(identity) && ownProfile;
   return (

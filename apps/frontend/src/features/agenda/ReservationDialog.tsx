@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { FormField } from '../../components/FormField';
+import { useActionFeedback } from '../../components/ActionFeedback';
 import { ClockInput } from '../../components/ClockInput';
 import { useAsyncMutation } from '../../lib/useAsyncResource';
 import { useFieldErrors } from '../../lib/useFieldErrors';
@@ -71,6 +72,7 @@ export function ReservationDialog({
   const [note, setNote] = useState(privateDetails?.note ?? '');
   const [notice, setNotice] = useState('');
   const action = useAsyncMutation();
+  const feedback = useActionFeedback();
   const { fieldErrors, setFieldErrors, clearFieldError } =
     useFieldErrors<string>();
   async function submit(event: React.FormEvent) {
@@ -104,9 +106,18 @@ export function ReservationDialog({
       setNotice('No hay cambios para guardar.');
       return;
     }
+    const confirmed = await feedback.confirm({
+      title: current ? 'Guardar cambios de la reserva' : 'Confirmar reserva',
+      message: `${kindLabels[kind]} · ${date} · ${startTime}–${endTime}. Revisa el horario antes de continuar.`,
+      confirmLabel: current ? 'Guardar cambios' : 'Reservar ambiente',
+    });
+    if (!confirmed) return;
     await action.run(
       (signal) => saveReservation(normalized, signal, id, current?.version),
-      onSaved,
+      async () => {
+        await onSaved();
+        feedback.success(current ? 'Reserva actualizada correctamente.' : 'Reserva creada correctamente.');
+      },
       (failure) => {
         if (!(failure instanceof FormValidationError)) return false;
         setFieldErrors(failure.fields);

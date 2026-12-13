@@ -4,6 +4,7 @@ import { placementStatusLabels } from './practicum.presentation';
 import { usePracticumMutation } from './usePracticumResource';
 import type { Placement, PlacementStatus } from './practicum.types';
 import { FormField } from '../../components/FormField';
+import { useActionFeedback } from '../../components/ActionFeedback';
 import { useFieldErrors } from '../../lib/useFieldErrors';
 import {
   FormValidationError,
@@ -23,6 +24,7 @@ export function PlacementForms({
   onCancel: () => void;
 }) {
   const action = usePracticumMutation();
+  const feedback = useActionFeedback();
   const { fieldErrors, setFieldErrors, clearFieldError } =
     useFieldErrors<string>();
   async function submit(event: FormEvent<HTMLFormElement>) {
@@ -39,6 +41,12 @@ export function PlacementForms({
     };
     setFieldErrors(errors);
     if (hasErrors(errors)) return;
+    const confirmed = await feedback.confirm({
+      title: 'Cambiar estado de la práctica',
+      message: `La práctica de ${placement.studentName} pasará a “${placementStatusLabels[status as PlacementStatus]}”. ${status === 'completed' ? 'Se conservarán las horas registradas y no se podrán iniciar actividades nuevas.' : ''}`,
+      confirmLabel: 'Guardar estado',
+    });
+    if (!confirmed) return;
     await action.run(
       (signal) =>
         updatePlacement(
@@ -52,6 +60,7 @@ export function PlacementForms({
         ),
       async () => {
         await onSaved();
+        feedback.success('Estado de la práctica actualizado correctamente.');
         onCancel();
       },
       (failure) => {

@@ -1,4 +1,4 @@
-﻿import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import type { AccountSummary, DirectorInvitation } from './accounts.types';
 import type { AuthenticatedIdentity } from '../auth/auth.types';
@@ -15,6 +15,7 @@ import { getUserError } from '../../lib/presentation';
 import { FormField } from '../../components/FormField';
 import { FieldError } from '../../components/FieldError';
 import { Icon } from '../../components/Icon';
+import { useActionFeedback } from '../../components/ActionFeedback';
 import { RequiredMark } from '../../components/RequiredMark';
 import {
   getNameError,
@@ -52,6 +53,7 @@ export function AccountEditor({
   onClose: () => void;
 }) {
   const [busy, setBusy] = useState(false);
+  const actionFeedback = useActionFeedback();
   const [action, setAction] = useState<AccountAction | null>(null);
   const [feedback, setFeedback] = useState<{
     message: string;
@@ -172,6 +174,16 @@ export function AccountEditor({
         return;
       }
     }
+    if (target === 'save' || target === 'reinvite') {
+      const confirmed = await actionFeedback.confirm({
+        title: target === 'save' ? 'Guardar cambios' : 'Crear nueva invitación',
+        message: target === 'save'
+          ? `Se actualizarán los datos o perfiles de ${account.email}. Si cambias los perfiles, sus sesiones se cerrarán.`
+          : `Se emitirá un enlace nuevo para ${account.email} y se reemplazarán las invitaciones anteriores.`,
+        confirmLabel: target === 'save' ? 'Guardar cambios' : 'Crear invitación',
+      });
+      if (!confirmed) return;
+    }
     const controller = new AbortController();
     active.current = controller;
     setBusy(true);
@@ -180,7 +192,16 @@ export function AccountEditor({
       if (!controller.signal.aborted) {
         if (result) onLink(result);
         await onChanged();
-        if (!controller.signal.aborted) onClose();
+        if (!controller.signal.aborted) {
+          const messages: Record<AccountAction, string> = {
+            save: 'Cambios de la cuenta guardados.',
+            disable: 'Cuenta desactivada correctamente.',
+            reinvite: 'Nueva invitación creada correctamente.',
+            reset: 'Enlace privado de recuperación emitido correctamente.',
+          };
+          actionFeedback.success(messages[target]);
+          onClose();
+        }
       }
     } catch (failure) {
       if (!controller.signal.aborted) {

@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef } from 'react';
 import type { FormEvent } from 'react';
 import { useAsyncMutation } from '../../lib/useAsyncResource';
+import { useActionFeedback } from '../../components/ActionFeedback';
 import { archiveRecord, changeRecordStatus } from './institutional.api';
 import type { InstitutionalRecord } from './institutional.types';
 export type RecordAction = Readonly<{ status: string; label: string }>;
@@ -18,6 +19,7 @@ export function RecordActionDialog({
   const dialog = useRef<HTMLDialogElement>(null),
     heading = useId(),
     mutation = useAsyncMutation();
+  const feedback = useActionFeedback();
   useEffect(() => {
     const element = dialog.current;
     element?.showModal();
@@ -44,7 +46,10 @@ export function RecordActionDialog({
               },
               signal,
             ),
-      onSaved,
+      async () => {
+        await onSaved();
+        feedback.success(action.status === 'archive' ? 'Registro archivado correctamente.' : 'Estado del registro actualizado.');
+      },
     );
   }
   return (
@@ -86,7 +91,7 @@ export function RecordActionDialog({
             Volver
           </button>
           <button
-            className="primary-button"
+            className={action.status === 'archive' ? 'danger-button' : 'primary-button'}
             type="submit"
             disabled={mutation.busy}
           >

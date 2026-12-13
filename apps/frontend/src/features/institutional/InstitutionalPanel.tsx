@@ -2,6 +2,8 @@ import { useCallback, useState } from 'react';
 import type { AuthenticatedIdentity } from '../auth/auth.types';
 import { useAsyncResource } from '../../lib/useAsyncResource';
 import { ListSearch } from '../../components/ListSearch';
+import { LoadingIndicator } from '../../components/LoadingIndicator';
+import { useAutoRefresh } from '../../lib/useAutoRefresh';
 import { listRecords } from './institutional.api';
 import { canManageInstitutional } from './institutional-access';
 import {
@@ -41,6 +43,7 @@ export function InstitutionalPanel({
     [search, cursor],
   );
   const resource = useAsyncResource(loader, !selected);
+  useAutoRefresh(resource.refresh, !resource.busy && !selected && !creating);
   const searchRecords = useCallback((query: string) => {
     setSearch(query);
     setCursor(null);
@@ -68,15 +71,6 @@ export function InstitutionalPanel({
           initialQuery={search}
         />
         <div className="list-actions">
-          <button
-            type="button"
-            disabled={resource.busy}
-            onClick={() => {
-              void resource.refresh();
-            }}
-          >
-            Actualizar
-          </button>
           {manage && (
             <button
               className="primary-button"
@@ -89,13 +83,14 @@ export function InstitutionalPanel({
         </div>
       </header>
       <section className="surface-panel institutional-list-panel">
-        {resource.busy && <p role="status">Cargando registros…</p>}
-        {resource.error && (
+        {resource.busy ? (
+          <div className="accounts-list-loading"><LoadingIndicator label="Cargando registros" /></div>
+        ) : resource.error ? (
           <p className="feedback" role="alert">
             {resource.error}
+            <button type="button" onClick={() => void resource.refresh()}>Reintentar</button>
           </p>
-        )}
-        {resource.data && (
+        ) : resource.data ? (
           <>
             <div className="accounts-table institutional-table-wrap">
               <table className="institutional-table">
@@ -193,7 +188,7 @@ export function InstitutionalPanel({
               </button>
             </div>
           </>
-        )}
+        ) : null}
       </section>
       {creating && (
         <RecordDialog

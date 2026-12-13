@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useId, useState } from 'react';
 import type { AuthenticatedIdentity } from '../auth/auth.types';
+import { LoadingIndicator } from '../../components/LoadingIndicator';
 import { useAsyncResource } from '../../lib/useAsyncResource';
 import {
   boliviaToday,
@@ -23,14 +24,6 @@ const weekdays = [
   'Sábado',
   'Domingo',
 ];
-const departmentalMessages = {
-  available: '',
-  stale: 'Se muestran los últimos feriados departamentales disponibles.',
-  fallback:
-    'No se pudieron verificar todos los feriados departamentales. Se muestran fechas habituales donde faltan datos.',
-  not_configured:
-    'Feriados departamentales: fechas habituales, sin sincronización externa.',
-};
 type Modal =
   | { kind: 'new'; date: string }
   | { kind: 'details'; id: string }
@@ -45,7 +38,6 @@ export function AgendaCalendar({
   const [anchor, setAnchor] = useState(today);
   const [roomId, setRoom] = useState(''),
     [modal, setModal] = useState<Modal | null>(null);
-  const [notice, setNotice] = useState('');
   const allowed = canReadAgenda(identity),
     reserve = canReserve(identity);
   const month = new Date(`${anchor.slice(0, 7)}-01T00:00:00Z`);
@@ -84,6 +76,10 @@ export function AgendaCalendar({
     ),
     allowed,
   );
+  const calendarLoading =
+    (rooms.busy && !rooms.data) ||
+    (reservations.busy && !reservations.data) ||
+    (holidays.busy && !holidays.data);
   const holidaysByDay = new Map<string, Holiday[]>();
   const { refresh: refreshHolidays } = holidays;
   useEffect(() => {
@@ -93,22 +89,21 @@ export function AgendaCalendar({
     }, 3_600_000);
     return () => window.clearInterval(timer);
   }, [allowed, refreshHolidays]);
-  if (!holidays.busy && !holidays.error)
-    for (const item of holidays.data?.items ?? [])
-      holidaysByDay.set(item.date, [
-        ...(holidaysByDay.get(item.date) ?? []),
-        item,
-      ]);
+  for (const item of holidays.data?.items ?? [])
+    holidaysByDay.set(item.date, [
+      ...(holidaysByDay.get(item.date) ?? []),
+      item,
+    ]);
   useEffect(() => {
     if (!allowed) return;
     const timer = window.setInterval(
       () => {
-        if (document.visibilityState !== 'hidden') void refresh();
+        if (document.visibilityState !== 'hidden' && !modal) void refresh();
       },
-      calendarError ? 180_000 : 60_000,
+      calendarError ? 30_000 : 8_000,
     );
     return () => window.clearInterval(timer);
-  }, [allowed, refresh, calendarError]);
+  }, [allowed, refresh, calendarError, modal]);
   function move(offset: number) {
     setAnchor(
       new Date(
@@ -124,20 +119,18 @@ export function AgendaCalendar({
     timeZone: 'UTC',
   }).format(month);
   const slotsByDay = new Map<string, Occupancy[]>();
-  if (!reservations.busy && !reservations.error)
-    for (const item of reservations.data ?? []) {
-      for (const { date } of days) {
-        if (
-          Date.parse(item.startsAt) <
-            Date.parse(`${moveDate(date, 1)}T00:00:00-04:00`) &&
-          Date.parse(item.endsAt) > Date.parse(`${date}T00:00:00-04:00`)
-        )
-          slotsByDay.set(date, [...(slotsByDay.get(date) ?? []), item]);
-      }
+  for (const item of reservations.data ?? []) {
+    for (const { date } of days) {
+      if (
+        Date.parse(item.startsAt) <
+          Date.parse(`${moveDate(date, 1)}T00:00:00-04:00`) &&
+        Date.parse(item.endsAt) > Date.parse(`${date}T00:00:00-04:00`)
+      )
+        slotsByDay.set(date, [...(slotsByDay.get(date) ?? []), item]);
     }
+  }
   async function saved() {
     setModal(null);
-    setNotice('Calendario actualizado.');
     await reservations.refresh();
   }
   function eventCard(item: Occupancy, date: string) {
@@ -163,7 +156,6 @@ export function AgendaCalendar({
             : localParts(item.endsAt).time}
         </strong>
         <span>{item.roomName ?? 'Ambiente anterior'}</span>
-        <span>{item.bookedByName}</span>
         {item.status === 'cancelled' && (
           <small>Cancelada · horario disponible</small>
         )}
@@ -208,7 +200,6 @@ export function AgendaCalendar({
           <h2 id={heading} aria-live="polite">
             {title}
           </h2>
-          <p>Consulta los ambientes y los horarios reservados por el equipo.</p>
         </div>
         <div className="agenda-calendar-controls">
           <button
@@ -246,17 +237,6 @@ export function AgendaCalendar({
             ))}
           </select>
         </label>
-        <button
-          type="button"
-          onClick={() => {
-            void rooms.refresh();
-            void reservations.refresh();
-            void holidays.refresh();
-          }}
-          disabled={reservations.busy}
-        >
-          Actualizar
-        </button>
         {reserve && (
           <button
             type="button"
@@ -276,10 +256,6 @@ export function AgendaCalendar({
           </button>
         )}
       </div>
-      <p className="agenda-help">
-        Horario de Bolivia · Reservas de lunes a sábado · Las reservas pasadas
-        se conservan
-      </p>
       {rooms.error && (
         <p role="alert">
           {rooms.error}{' '}
@@ -297,7 +273,6 @@ export function AgendaCalendar({
           No hay ambientes habilitados para reservar. Consulta con Dirección.
         </p>
       )}
-      {reservations.busy && <p role="status">Actualizando reservas…</p>}
       {reservations.error && (
         <p role="alert">
           {reservations.error}{' '}
@@ -310,7 +285,6 @@ export function AgendaCalendar({
           </button>
         </p>
       )}
-      {notice && <p role="status">{notice}</p>}
       {holidays.error && (
         <p className="agenda-help" role="status">
           No se pudieron consultar los feriados.{' '}
@@ -319,42 +293,12 @@ export function AgendaCalendar({
           </button>
         </p>
       )}
-      {!holidays.busy &&
-        !holidays.error &&
-        holidays.data?.nationalStatus === 'unavailable' && (
-          <p className="agenda-help" role="status">
-            Los feriados nacionales no están disponibles para este período.
-          </p>
-        )}
-      {!holidays.busy &&
-        !holidays.error &&
-        holidays.data?.nationalStatus === 'stale' && (
-          <p className="agenda-help" role="status">
-            Se muestran los últimos feriados nacionales disponibles.
-          </p>
-        )}
-      {!holidays.busy && !holidays.error && holidays.data && (
-        <p className="agenda-help" role="status">
-          {departmentalMessages[holidays.data.departmentalStatus]}
-          {holidays.data.departmentalUpdatedAt && (
-            <>
-              {' '}
-              {departmentalMessages[holidays.data.departmentalStatus]
-                ? 'Datos: '
-                : 'Feriados departamentales: '}
-              <a
-                href="https://calendarific.com"
-                target="_blank"
-                rel="noreferrer"
-              >
-                Calendarific
-              </a>
-              .
-            </>
-          )}
-        </p>
-      )}
-      <div className="agenda-calendar-scroll" aria-busy={reservations.busy}>
+      <div className="agenda-calendar-scroll" aria-busy={calendarLoading}>
+        {calendarLoading ? (
+          <div className="agenda-calendar-loading">
+            <LoadingIndicator label="Cargando calendario" />
+          </div>
+        ) : (
         <table className="agenda-calendar-grid" aria-labelledby={heading}>
           <thead>
             <tr>
@@ -397,6 +341,7 @@ export function AgendaCalendar({
             ))}
           </tbody>
         </table>
+        )}
       </div>
       {modal?.kind === 'details' && (
         <ReservationDetailsDialog

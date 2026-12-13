@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import type { KeyboardEvent } from 'react';
 import { FormField } from '../../components/FormField';
+import { LoadingIndicator } from '../../components/LoadingIndicator';
 import { useAsyncResource } from '../../lib/useAsyncResource';
 import { getCases } from './agenda.api';
 import type { CaseOption } from './agenda.types';
@@ -115,7 +116,7 @@ export function PatientPicker({
             </div>
             {open && !disabled && (
               <div className="agenda-patient-options">
-                {busy && <p role="status">Buscando pacientes…</p>}
+                {busy && <LoadingIndicator label="Buscando pacientes" />}
                 {resource.error && !busy && (
                   <p role="alert">
                     {resource.error}{' '}

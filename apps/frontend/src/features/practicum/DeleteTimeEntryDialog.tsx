@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef } from 'react';
 import { voidEntry } from './practicum.api';
+import { useActionFeedback } from '../../components/ActionFeedback';
 import { usePracticumMutation } from './usePracticumResource';
 import type { TimeEntry } from './practicum.types';
 
@@ -15,6 +16,7 @@ export function DeleteTimeEntryDialog({
   const dialog = useRef<HTMLDialogElement>(null);
   const headingId = useId();
   const action = usePracticumMutation();
+  const feedback = useActionFeedback();
   useEffect(() => {
     const element = dialog.current;
     element?.showModal();
@@ -55,7 +57,10 @@ export function DeleteTimeEntryDialog({
                 'Time entry deleted by user',
                 signal,
               ),
-            onSaved,
+            async () => {
+              await onSaved();
+              feedback.success('Registro de horas eliminado correctamente.');
+            },
           );
         }}
       >

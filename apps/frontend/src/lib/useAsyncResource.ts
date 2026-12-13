@@ -12,12 +12,16 @@ export function useAsyncResource<T>(
     receivedAt: number;
   }>({ data: null, busy: enabled, error: null, receivedAt: 0 });
   const active = useRef<AbortController | null>(null);
-  const refresh = useCallback(async () => {
+  const refresh = useCallback(async ({ silent = false }: { silent?: boolean } = {}) => {
     if (!enabled) return;
     active.current?.abort();
     const controller = new AbortController();
     active.current = controller;
-    setState((previous) => ({ ...previous, busy: true, error: null }));
+    setState((previous) => ({
+      ...previous,
+      busy: silent ? previous.busy : true,
+      error: null,
+    }));
     try {
       const data = await loader(controller.signal);
       if (!controller.signal.aborted)

@@ -110,8 +110,8 @@ export function Workspace({
                   <Icon name="menu" />
                 </button>
                 <div className="header-context">
-                  <span>Gabinete de Servicios Psicológicos</span>
-                  <small>UCB · Cochabamba</small>
+                  <span>Gabinete Psicológico UCB</span>
+                  <small>Sede Cochabamba</small>
                 </div>
               </div>
               <div className="workspace-header-actions">
@@ -162,7 +162,6 @@ export function Workspace({
                     ? `${greeting}, ${identity.givenNames}.`
                     : current.label}
                 </h1>
-                {current.id !== 'home' && <p>{current.description}</p>}
               </div>
             </div>
             {error && (
@@ -181,8 +180,8 @@ export function Workspace({
               institutionalRequest={institutionalRequest}
             />
             <footer className="workspace-footer">
-              Gabinete de Servicios Psicológicos{' '}
-              <span>Universidad Católica Boliviana · Cochabamba</span>
+              Gabinete Psicológico UCB
+              <span>Sede Cochabamba</span>
             </footer>
           </main>
         </div>

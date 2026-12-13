@@ -18,6 +18,7 @@ import { InstitutionalPanel } from '../institutional/InstitutionalPanel';
 import { canReadInstitutional } from '../institutional/institutional-access';
 import type { RecordKey } from '../institutional/institutional.types';
 import { AgendaCalendar } from '../agenda/AgendaCalendar';
+import { CasesPanel } from '../cases/CasesPanel';
 
 type WorkspaceContentProps = Readonly<{
   identity: AuthenticatedIdentity['identity'];
@@ -43,6 +44,10 @@ export function WorkspaceContent({
   switch (current.id) {
     case 'agenda':
       return <AgendaCalendar key={identity.accountId} identity={identity} />;
+    case 'cases':
+      if (identity.permissions.includes('cases.intake.manage'))
+        return <CasesPanel key={identity.accountId} identity={identity} showCreator={identity.roles.includes('director')} />;
+      break;
     case 'institutional':
       if (canReadInstitutional(identity))
         return (

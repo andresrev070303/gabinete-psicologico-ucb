@@ -20,6 +20,9 @@ import { PracticeWorkspace } from './PracticeWorkspace';
 import { ActivityDialog } from './ActivityDialog';
 import type { Placement, Practitioner } from './practicum.types';
 import { ListSearch } from '../../components/ListSearch';
+import { useActionFeedback } from '../../components/ActionFeedback';
+import { LoadingIndicator } from '../../components/LoadingIndicator';
+import { useAutoRefresh } from '../../lib/useAutoRefresh';
 
 export function PracticumManagementPanel({
   identity,
@@ -37,6 +40,7 @@ export function PracticumManagementPanel({
   const [editing, setEditing] = useState<Placement | null>(null);
   const [assigning, setAssigning] = useState<Placement | 'new' | null>(null);
   const action = usePracticumMutation();
+  const feedback = useActionFeedback();
   const load = useCallback(
     async (signal: AbortSignal) => {
       if (manage) return listPractitioners(cursor, signal, search);
@@ -52,10 +56,20 @@ export function PracticumManagementPanel({
     [manage, cursor, search],
   );
   const resource = usePracticumResource(load);
+  useAutoRefresh(resource.refresh, !resource.busy && !selected && !editing && !assigning && !action.busy);
   async function open(
     person: Practitioner,
     destination: 'hours' | 'assign' | 'state',
   ) {
+    const createsPlacement = !person.placementId;
+    if (createsPlacement) {
+      const confirmed = await feedback.confirm({
+        title: '¿Habilitar el registro de práctica?',
+        message: `Se creará el espacio de práctica de ${person.studentName}.`,
+        confirmLabel: 'Crear espacio',
+      });
+      if (!confirmed) return;
+    }
     await action.run(
       (signal) =>
         person.placementId
@@ -65,6 +79,8 @@ export function PracticumManagementPanel({
               signal,
             ),
       (profile) => {
+        if (createsPlacement)
+          feedback.success('El espacio de práctica se creó correctamente.');
         if (destination === 'assign') setAssigning(profile);
         else if (destination === 'state') setEditing(profile);
         else {
@@ -106,15 +122,6 @@ export function PracticumManagementPanel({
           initialQuery={search}
         />
         <div className="list-actions">
-          <button
-            type="button"
-            disabled={resource.busy}
-            onClick={() => {
-              void resource.refresh();
-            }}
-          >
-            Actualizar practicantes
-          </button>
           {manage && (
             <button
               type="button"
@@ -147,6 +154,12 @@ export function PracticumManagementPanel({
         />
       )}
       <div className="surface-panel">
+        {resource.busy ? (
+          <div className="accounts-list-loading">
+            <LoadingIndicator label="Cargando practicantes" />
+          </div>
+        ) : (
+          <>
         <div className="accounts-table">
           <table>
             <caption>Practicantes del Gabinete</caption>
@@ -218,7 +231,6 @@ export function PracticumManagementPanel({
             </tbody>
           </table>
         </div>
-        {resource.busy && <p role="status">Cargando practicantes…</p>}
         {resource.data?.items.length === 0 && (
           <p className="practice-empty">
             {search
@@ -246,6 +258,8 @@ export function PracticumManagementPanel({
             </button>
           )}
         </div>
+          </>
+        )}
       </div>
     </section>
   );

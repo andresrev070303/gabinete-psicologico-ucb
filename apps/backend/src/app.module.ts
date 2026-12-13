@@ -9,6 +9,7 @@ import { AuthorizationModule } from '@nestjs/authorization';
 import { PracticumModule } from './modules/practicum/practicum.module.js';
 import { InstitutionalModule } from './modules/institutional/institutional.module.js';
 import { AgendaModule } from './modules/agenda/agenda.module.js';
+import { CasesModule } from './modules/cases/cases.module.js';
 
 @Module({
   imports: [
@@ -24,6 +25,7 @@ import { AgendaModule } from './modules/agenda/agenda.module.js';
     PracticumModule,
     InstitutionalModule,
     AgendaModule,
+    CasesModule,
   ],
   controllers: [AppController],
   providers: [AppService],

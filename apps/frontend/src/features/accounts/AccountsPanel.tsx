@@ -24,6 +24,9 @@ import {
 import { useFieldErrors } from '../../lib/useFieldErrors';
 import { useAsyncResource } from '../../lib/useAsyncResource';
 import { ListSearch } from '../../components/ListSearch';
+import { LoadingIndicator } from '../../components/LoadingIndicator';
+import { useAutoRefresh } from '../../lib/useAutoRefresh';
+import { useActionFeedback } from '../../components/ActionFeedback';
 import {
   getAccountStatusLabel,
   getRoleSummary,
@@ -58,6 +61,8 @@ export function AccountsPanel({
   const [managed, setManaged] = useState<AccountSummary | null>(null);
   const active = useRef<AbortController | null>(null);
   const { fieldErrors, setFieldErrors, clearFieldError } = useFieldErrors();
+  const feedback = useActionFeedback();
+  useAutoRefresh(resource.refresh, !resource.busy && !invitationOpen && !managed && !selected && !mutating);
   const fail = (failure: unknown) => setError(getUserError(failure));
   async function load(nextPage: number) {
     setError(null);
@@ -113,6 +118,12 @@ export function AccountsPanel({
       givenNames: normalizeName(input.givenNames),
       familyNames: normalizeName(input.familyNames),
     };
+    const confirmed = await feedback.confirm({
+      title: 'Crear invitación',
+      message: `Se creará una invitación para ${normalizedInput.email}. La persona recibirá acceso según el perfil asignado.`,
+      confirmLabel: 'Crear invitación',
+    });
+    if (!confirmed) return;
     const controller = new AbortController();
     active.current = controller;
     setMutating(true);
@@ -127,6 +138,7 @@ export function AccountsPanel({
         : await inviteDirector(normalizedInput, controller.signal);
       if (!controller.signal.aborted) {
         setInvitation(result);
+        feedback.success(`Invitación creada para ${normalizedInput.email}.`);
         form.reset();
         setInvitationOpen(false);
         await load(1);
@@ -152,6 +164,7 @@ export function AccountsPanel({
       if (!controller.signal.aborted) {
         setSelected(null);
         await load(accounts?.page ?? 1);
+        feedback.success(`Designación actualizada para ${selected.givenNames} ${selected.familyNames}.`);
       }
     } catch (failure) {
       if (!controller.signal.aborted) fail(failure);
@@ -180,15 +193,6 @@ export function AccountsPanel({
           disabled={mutating}
         />
         <div className="list-actions">
-          <button
-            type="button"
-            disabled={busy}
-            onClick={() => {
-              void load(accounts?.page ?? 1);
-            }}
-          >
-            Actualizar cuentas
-          </button>
           {canInvite && (
             <button
               type="button"
@@ -227,7 +231,12 @@ export function AccountsPanel({
         />
       )}
       <section className="accounts-panel" aria-label="Listado de cuentas">
-        {busy && <p role="status">Cargando cuentas…</p>}
+        {busy ? (
+          <div className="accounts-list-loading">
+            <LoadingIndicator label="Cargando cuentas" />
+          </div>
+        ) : (
+          <>
         <div className="accounts-table">
           <table>
             <caption>Listado de cuentas</caption>
@@ -320,6 +329,8 @@ export function AccountsPanel({
               Siguiente
             </button>
           </nav>
+        )}
+          </>
         )}
       </section>
       {managed && (

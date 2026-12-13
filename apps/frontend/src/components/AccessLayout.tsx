@@ -6,11 +6,10 @@ export function AccessLayout({ children }: { children: ReactNode }) {
     <main className="access-layout">
       <section className="access-content" aria-label="Acceso al sistema">
         <div className="access-card">
-          <header className="access-brand">
-            <Brand />
-          </header>
+          <div className="access-brand"><Brand /></div>
           {children}
         </div>
+        <p className="access-footer">Gabinete de Servicios Psicológicos · Universidad Católica Boliviana “San Pablo”</p>
       </section>
     </main>
   );

@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { LoadingIndicator } from '../../components/LoadingIndicator';
+import { useAutoRefresh } from '../../lib/useAutoRefresh';
 import { listEntries, resumeEntry } from './practicum.api';
 import {
   formatDuration,
@@ -37,6 +39,7 @@ export function PracticeHoursPanel({
     entry: TimeEntry;
     mode: 'edit' | 'delete';
   } | null>(null);
+  useAutoRefresh(resource.refresh, !resource.busy && !editor);
   const action = usePracticumMutation();
   const resumeAttempt = useRef<{ entryId: string; id: string } | null>(null);
   const previousTimer = useRef(timer.state?.entry?.id);
@@ -94,17 +97,6 @@ export function PracticeHoursPanel({
             )}
           </strong>
         </p>
-        <div className="practice-actions">
-          <button
-            type="button"
-            disabled={resource.busy}
-            onClick={() => {
-              void refresh();
-            }}
-          >
-            Actualizar horas
-          </button>
-        </div>
       </div>
       {resource.error && <p role="alert">{resource.error}</p>}
       {action.error && <p role="alert">{action.error}</p>}
@@ -128,7 +120,7 @@ export function PracticeHoursPanel({
       )}
       <div className="surface-panel">
         {resource.busy && !resource.data && (
-          <p role="status">Cargando registro de horas…</p>
+          <LoadingIndicator label="Cargando registro de horas" />
         )}
         {resource.data?.items.length === 0 && (
           <p className="practice-empty">

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import {
   changePassword,
@@ -9,6 +9,7 @@ import {
 } from './account-lifecycle.api';
 import type { OwnSession } from './accounts.types';
 import { formatDateTime, getUserError } from '../../lib/presentation';
+import { useActionFeedback } from '../../components/ActionFeedback';
 import { FieldError } from '../../components/FieldError';
 import { RequiredMark } from '../../components/RequiredMark';
 import {
@@ -22,6 +23,7 @@ import {
   PASSWORD_REQUIREMENTS,
 } from '../../lib/identity-validation';
 import { useFieldErrors } from '../../lib/useFieldErrors';
+import { useAutoRefresh } from '../../lib/useAutoRefresh';
 
 export function OwnAccessPanel({
   onSessionEnded,
@@ -44,9 +46,22 @@ function OwnAccessDetails({ onSessionEnded }: { onSessionEnded: () => void }) {
   const [phone, setPhone] = useState('');
   const [busy, setBusy] = useState(true);
   const [message, setMessage] = useState<string | null>(null);
+  const feedback = useActionFeedback();
   const [error, setError] = useState<string | null>(null);
   const { fieldErrors, setFieldErrors, clearFieldError } = useFieldErrors();
   const active = useRef<AbortController | null>(null);
+  const refreshSessions = useCallback(async () => {
+    const controller = new AbortController();
+    active.current?.abort();
+    active.current = controller;
+    try {
+      const items = await listOwnSessions(controller.signal);
+      if (!controller.signal.aborted) setSessions(items);
+    } catch {
+      // Keep the last successfully loaded session list during a transient failure.
+    }
+  }, []);
+  useAutoRefresh(refreshSessions, !busy);
   useEffect(() => {
     const controller = new AbortController();
     active.current = controller;
@@ -81,7 +96,10 @@ function OwnAccessDetails({ onSessionEnded }: { onSessionEnded: () => void }) {
     setMessage(null);
     try {
       await work(controller.signal);
-      if (!controller.signal.aborted) setMessage(success);
+      if (!controller.signal.aborted) {
+        setMessage(success);
+        feedback.success(success);
+      }
     } catch (failure) {
       if (!controller.signal.aborted) {
         if (failure instanceof IdentityValidationError)
@@ -113,6 +131,12 @@ function OwnAccessDetails({ onSessionEnded }: { onSessionEnded: () => void }) {
     setMessage(null);
     setFieldErrors(errors);
     if (hasFieldErrors(errors)) return;
+    const confirmed = await feedback.confirm({
+      title: 'Actualizar contraseña',
+      message: 'Al cambiarla, se cerrarán todas tus sesiones y tendrás que volver a ingresar.',
+      confirmLabel: 'Cambiar contraseña',
+    });
+    if (!confirmed) return;
     await run(async (signal) => {
       await changePassword(currentPassword, newPassword, signal);
       if (!signal.aborted) onSessionEnded();
@@ -133,10 +157,18 @@ function OwnAccessDetails({ onSessionEnded }: { onSessionEnded: () => void }) {
           setMessage(null);
           setFieldErrors({ contactPhone });
           if (contactPhone) return;
-          void run(
-            (signal) => updateContact(normalizeContactPhone(phone), signal),
-            'Teléfono de contacto actualizado.',
-          );
+          void (async () => {
+            const confirmed = await feedback.confirm({
+              title: 'Guardar teléfono de contacto',
+              message: 'Se actualizará el teléfono asociado a tu cuenta.',
+              confirmLabel: 'Guardar teléfono',
+            });
+            if (!confirmed) return;
+            await run(
+              (signal) => updateContact(normalizeContactPhone(phone), signal),
+              'Teléfono de contacto actualizado.',
+            );
+          })();
         }}
       >
         <label>
@@ -260,12 +292,23 @@ function OwnAccessDetails({ onSessionEnded }: { onSessionEnded: () => void }) {
               type="button"
               disabled={busy}
               onClick={() => {
-                void run(async (signal) => {
-                  await revokeOwnSession(session.id, signal);
+                void (async () => {
+                  const confirmed = await feedback.confirm({
+                    title: 'Revocar sesión',
+                    message: session.current
+                      ? 'Se cerrará tu sesión actual y tendrás que ingresar nuevamente.'
+                      : 'Esta sesión dejará de tener acceso al sistema.',
+                    confirmLabel: 'Revocar sesión',
+                    destructive: true,
+                  });
+                  if (!confirmed) return;
+                  await run(async (signal) => {
+                    await revokeOwnSession(session.id, signal);
                   if (signal.aborted) return;
                   if (session.current) onSessionEnded();
                   else setSessions(await listOwnSessions(signal));
-                }, 'Sesión revocada.');
+                  }, 'Sesión revocada.');
+                })();
               }}
             >
               Revocar sesión {session.current ? 'actual' : 'adicional'}
@@ -273,18 +316,6 @@ function OwnAccessDetails({ onSessionEnded }: { onSessionEnded: () => void }) {
           </li>
         ))}
       </ul>
-      <button
-        type="button"
-        disabled={busy}
-        onClick={() => {
-          void run(async (signal) => {
-            const items = await listOwnSessions(signal);
-            if (!signal.aborted) setSessions(items);
-          }, 'Sesiones actualizadas.');
-        }}
-      >
-        Actualizar mis sesiones
-      </button>
     </div>
   );
 }

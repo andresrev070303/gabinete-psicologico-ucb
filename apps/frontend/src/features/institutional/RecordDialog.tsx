@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
+import { LoadingIndicator } from '../../components/LoadingIndicator';
 import { useAsyncResource, useAsyncMutation } from '../../lib/useAsyncResource';
 import {
   createRecord,
@@ -16,6 +17,7 @@ import { InstitutionalTeamPicker } from './InstitutionalTeamPicker';
 import { ScheduleFields } from './ScheduleFields';
 import { readSchedule, serializeSchedule } from './institutional.schedule';
 import { FormField } from '../../components/FormField';
+import { useActionFeedback } from '../../components/ActionFeedback';
 import { useFieldErrors } from '../../lib/useFieldErrors';
 import {
   FormValidationError,
@@ -81,6 +83,7 @@ export function RecordDialog({
     record: crypto.randomUUID(),
   }));
   const action = useAsyncMutation();
+  const feedback = useActionFeedback();
   const { fieldErrors, setFieldErrors, clearFieldError } =
     useFieldErrors<string>();
   const institutionErrors = useFieldErrors<string>();
@@ -140,6 +143,12 @@ export function RecordDialog({
     institutionErrors.setFieldErrors(errors);
     action.clearError();
     if (hasErrors(errors)) return;
+    const confirmed = await feedback.confirm({
+      title: 'Agregar institución',
+      message: `Se añadirá ${normalizeText(institutionName)} al catálogo institucional.`,
+      confirmLabel: 'Agregar institución',
+    });
+    if (!confirmed) return;
     await action.run(
       (signal) =>
         createInstitution(
@@ -157,6 +166,7 @@ export function RecordDialog({
         setInstitutionName('');
         setInstitutionRequestId(crypto.randomUUID());
         await catalog.refresh();
+        feedback.success('Institución agregada correctamente.');
       },
       (failure) => {
         if (!(failure instanceof FormValidationError)) return false;
@@ -247,6 +257,14 @@ export function RecordDialog({
       code: kind === 'activity' ? null : normalizeText(code) || null,
       venue: kind === 'activity' ? normalizeText(venue) || null : null,
     };
+    const confirmed = await feedback.confirm({
+      title: current ? 'Guardar cambios del registro' : 'Crear registro',
+      message: current
+        ? `Se actualizará “${normalizeText(title)}” en la gestión institucional.`
+        : `Se creará “${normalizeText(title)}” en la gestión institucional.`,
+      confirmLabel: current ? 'Guardar cambios' : 'Crear registro',
+    });
+    if (!confirmed) return;
     await action.run(
       (signal) =>
         current
@@ -256,7 +274,10 @@ export function RecordDialog({
               signal,
             )
           : createRecord({ ...input, id: ids.record }, signal),
-      onSaved,
+      async (saved) => {
+        await onSaved(saved);
+        feedback.success(current ? 'Registro actualizado correctamente.' : 'Registro creado correctamente.');
+      },
       (failure) => {
         if (!(failure instanceof FormValidationError)) return false;
         setFieldErrors(recordFieldErrors(failure.fields));
@@ -295,7 +316,7 @@ export function RecordDialog({
           void submit(event);
         }}
       >
-        {catalog.busy && <p role="status">Cargando opciones…</p>}
+        {catalog.busy && <LoadingIndicator label="Cargando opciones" />}
         {catalog.error && (
           <p role="alert">
             {catalog.error}

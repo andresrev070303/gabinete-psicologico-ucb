@@ -13,6 +13,8 @@ import {
   usePracticumResource,
 } from './usePracticumResource';
 import { ActivityCombobox } from './ActivityCombobox';
+import { useActionFeedback } from '../../components/ActionFeedback';
+import { LoadingIndicator } from '../../components/LoadingIndicator';
 import type { Placement, PracticeTask, TimeEntry } from './practicum.types';
 import { FormField } from '../../components/FormField';
 import { useFieldErrors } from '../../lib/useFieldErrors';
@@ -78,6 +80,7 @@ export function ActivityDialog({
     entry: crypto.randomUUID(),
   }));
   const action = usePracticumMutation();
+  const feedback = useActionFeedback();
   const { fieldErrors, setFieldErrors, clearFieldError } =
     useFieldErrors<string>();
   const loadRecipients = useCallback(
@@ -94,7 +97,10 @@ export function ActivityDialog({
             ? await createPlacement(
                 { studentAccountId: recipientId },
                 signal,
-              ).catch((failure: unknown) => {
+              ).then((created) => {
+                if (!signal.aborted) feedback.success('Espacio de práctica preparado.');
+                return created;
+              }).catch((failure: unknown) => {
                 if (!signal.aborted && failure instanceof FormValidationError)
                   setFieldErrors(failure.fields);
                 throw failure;
@@ -109,7 +115,7 @@ export function ActivityDialog({
         tasks: await loadActivities(target.id, signal),
       };
     },
-    [placement, recipientId, mode, setFieldErrors],
+    [placement, recipientId, mode, setFieldErrors, feedback],
   );
   const options = usePracticumResource(load, !!recipientId);
   const ready =
@@ -172,6 +178,13 @@ export function ActivityDialog({
     setFieldErrors(errors);
     action.clearError();
     if (hasErrors(errors) || !ready) return;
+    const confirmation = mode === 'edit'
+      ? { title: 'Guardar cambios de actividad', message: `Se actualizará “${normalizeText(activity)}” en el registro.`, confirmLabel: 'Guardar cambios' }
+      : mode === 'assign'
+        ? { title: 'Asignar actividad', message: `Se asignará “${normalizeText(activity)}” al espacio de práctica seleccionado.`, confirmLabel: 'Asignar actividad' }
+        : { title: 'Crear actividad e iniciar cronómetro', message: `Se guardará “${normalizeText(activity)}” y comenzará el registro de tiempo.`, confirmLabel: 'Crear e iniciar' };
+    const confirmed = await feedback.confirm(confirmation);
+    if (!confirmed) return;
     await action.run(
       async (signal) => {
         if (mode === 'edit' && entry) {
@@ -211,7 +224,10 @@ export function ActivityDialog({
           );
         }
       },
-      onSaved,
+      async () => {
+        await onSaved();
+        feedback.success(mode === 'edit' ? 'Actividad actualizada correctamente.' : mode === 'assign' ? 'Actividad asignada correctamente.' : 'Actividad creada y cronómetro iniciado.');
+      },
       (failure) => {
         if (!(failure instanceof FormValidationError)) return false;
         setFieldErrors(failure.fields);
@@ -268,11 +284,24 @@ export function ActivityDialog({
                 value={recipientId}
                 disabled={action.busy || recipients.busy}
                 onChange={(event) => {
-                  setRecipientId(event.target.value);
-                  setProject('');
-                  setActivity('');
-                  setDescription('');
-                  setFieldErrors({});
+                  const nextRecipientId = event.target.value;
+                  const acceptRecipient = () => {
+                    setRecipientId(nextRecipientId);
+                    setProject('');
+                    setActivity('');
+                    setDescription('');
+                    setFieldErrors({});
+                  };
+                  if (nextRecipientId && nextRecipientId !== placement?.studentAccountId) {
+                    const recipient = recipients.data?.students.find((student) => student.id === nextRecipientId);
+                    void feedback.confirm({
+                      title: 'Preparar espacio de práctica',
+                      message: `Se habilitará un espacio de práctica para ${recipient?.name ?? 'la persona seleccionada'} antes de asignar la actividad.`,
+                      confirmLabel: 'Continuar',
+                    }).then((confirmed) => { if (confirmed) acceptRecipient(); });
+                    return;
+                  }
+                  acceptRecipient();
                 }}
               >
                 <option value="">Seleccionar practicante</option>
@@ -306,7 +335,7 @@ export function ActivityDialog({
             </button>
           </p>
         )}
-        {options.busy && <p role="status">Cargando proyectos y actividades…</p>}
+        {options.busy && <LoadingIndicator label="Cargando proyectos y actividades" />}
         {options.error && !fieldErrors.studentAccountId && (
           <p role="alert">
             {options.error}

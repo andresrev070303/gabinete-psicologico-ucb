@@ -1,4 +1,6 @@
 import { useCallback, useState } from 'react';
+import { useActionFeedback } from '../../components/ActionFeedback';
+import { LoadingIndicator } from '../../components/LoadingIndicator';
 import { useAsyncResource, useAsyncMutation } from '../../lib/useAsyncResource';
 import { AgendaDialog } from './AgendaDialog';
 import { getReservation, cancelReservation } from './agenda.api';
@@ -23,6 +25,7 @@ export function ReservationDetailsDialog({
   const resource = useAsyncResource(loader),
     action = useAsyncMutation();
   const [confirm, setConfirm] = useState(false);
+  const feedback = useActionFeedback();
   const [now] = useState(() => Date.now());
   const details = resource.data,
     reservation = details?.reservation;
@@ -31,7 +34,10 @@ export function ReservationDetailsDialog({
     if (!reservation) return;
     await action.run(
       (signal) => cancelReservation(id, reservation.version, signal),
-      onChanged,
+      async () => {
+        await onChanged();
+        feedback.success('Reserva cancelada correctamente.');
+      },
     );
   }
   return (
@@ -42,7 +48,7 @@ export function ReservationDetailsDialog({
     >
       <div className="agenda-dialog-body">
         {resource.busy ? (
-          <p role="status">Cargando reserva…</p>
+          <LoadingIndicator label="Cargando reserva" />
         ) : resource.error ? (
           <p role="alert">
             {resource.error}{' '}

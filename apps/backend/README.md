@@ -35,6 +35,16 @@ mediante `npm run db:migrate` antes de desplegar. Consulta las [reglas, pasos de
 y casos ficticios de desarrollo](docs/agenda.md). No repitas el bootstrap ni
 publiques pacientes de prueba en producción.
 
+## Registro inicial de casos
+
+La sección **Casos** implementa la búsqueda/alta de personas, registro de
+solicitud, asignación opcional y visualización del workflow inicial. Antes de
+usarla, aplica las migraciones pendientes con `npm run db:migrate`; este bloque
+añade `0012_case_catalog_and_visibility.sql` para el catálogo de ocupaciones y
+carreras y el alcance por rol. El alcance y los campos están descritos en
+[docs/case-intake.md](docs/case-intake.md). La sección de archivos es sólo
+informativa en esta fase y no recibe documentos.
+
 ## Gestión de prácticas: siguiente paso en development
 
 La gestión de prácticas ya incluye actividades y horas en dos pestañas del mismo módulo, cronómetro persistente

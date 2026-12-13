@@ -7,6 +7,9 @@ import {
 import { RunningDuration } from './PracticumTimer';
 import { usePracticumTimer } from './usePracticumTimer';
 import type { Placement, PracticeTask } from './practicum.types';
+import { useActionFeedback } from '../../components/ActionFeedback';
+import { LoadingIndicator } from '../../components/LoadingIndicator';
+import { useAutoRefresh } from '../../lib/useAutoRefresh';
 
 export function PracticeTasksPanel({
   placement,
@@ -23,6 +26,7 @@ export function PracticeTasksPanel({
     [placement, cursor],
   );
   const resource = usePracticumResource(load);
+  useAutoRefresh(resource.refresh, !resource.busy);
   const timer = usePracticumTimer();
   const timerId = timer.state?.entry?.id;
   const previousTimer = useRef(timerId);
@@ -34,10 +38,17 @@ export function PracticeTasksPanel({
     }
   }, [timerId, refreshActivities]);
   const action = usePracticumMutation();
+  const feedback = useActionFeedback();
   const attempt = useRef<{ taskId: string; entryId: string } | null>(null);
   async function resume(task: PracticeTask) {
     if (action.busy || timer.state?.entry || placement.status !== 'active')
       return;
+    const confirmed = await feedback.confirm({
+      title: '¿Retomar esta actividad?',
+      message: `Se iniciará un nuevo intervalo para “${task.title}”.`,
+      confirmLabel: 'Iniciar intervalo',
+    });
+    if (!confirmed) return;
     if (attempt.current?.taskId !== task.id)
       attempt.current = { taskId: task.id, entryId: crypto.randomUUID() };
     const id = attempt.current.entryId;
@@ -52,6 +63,7 @@ export function PracticeTasksPanel({
         attempt.current = null;
         await timer.refresh();
         await onChanged();
+        feedback.success('El intervalo de trabajo comenzó correctamente.');
       },
     );
   }
@@ -98,21 +110,11 @@ export function PracticeTasksPanel({
             Retoma una actividad para iniciar un nuevo intervalo de trabajo.
           </p>
         </div>
-        <button
-          type="button"
-          disabled={resource.busy}
-          onClick={() => {
-            setCursor(null);
-            void resource.refresh();
-          }}
-        >
-          Actualizar actividades
-        </button>
       </div>
       {resource.error && <p role="alert">{resource.error}</p>}
       {action.error && <p role="alert">{action.error}</p>}
       {resource.busy && !resource.data && (
-        <p role="status">Cargando actividades…</p>
+        <LoadingIndicator label="Cargando actividades" />
       )}
       {resource.data && visibleTasks.length === 0 && (
         <p className="practice-empty">

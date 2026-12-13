@@ -31,7 +31,7 @@ export function WorkspaceSidebar({
   return (
     <>
       <div className="sidebar-brand">
-        <Brand light />
+        <Brand />
         {mobile && (
           <button
             type="button"

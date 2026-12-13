@@ -56,8 +56,8 @@ const upcomingItems: Readonly<
     icon: 'calendar',
   },
   cases: {
-    label: 'Casos asignados',
-    description: 'Consulta y seguimiento de los casos vinculados a tu trabajo.',
+    label: 'Casos',
+    description: 'Registra solicitudes y revisa el workflow de los casos.',
     icon: 'folder',
   },
   evaluations: {
@@ -161,6 +161,8 @@ export function getNavigation(
       const available =
         id === 'agenda'
           ? canReadAgenda(identity)
+          : id === 'cases'
+            ? identity.permissions.includes('cases.intake.manage')
           : id === 'institutional'
             ? canReadInstitutional(identity)
             : id === 'practicum'

@@ -1,0 +1,496 @@
+import { sql } from 'drizzle-orm';
+import type { AppTransaction } from '../../../infrastructure/database/database.types.js';
+import type {
+  CaseIntakeOptions,
+  CaseIntakeUnitOfWork,
+  CaseSummary,
+  CaseStateEvent,
+  CaseWorkflowView,
+  CreateCaseInput,
+  OpenCase,
+  PersonSearchResult,
+} from '../application/case-intake.contracts.js';
+import { CaseIntakeError, normalizeOptionalText, normalizeConsultationReason } from '../domain/case-intake.rules.js';
+import {
+  CI_DOCUMENT_TYPE,
+  normalizeIdentityDocumentComplement,
+  normalizeIdentityDocumentNumber,
+  normalizeIdentityEmail,
+  normalizeIdentityName,
+} from '../../identity/domain/identity-input.js';
+
+type PersonRow = Readonly<{
+  id: string;
+  givenNames: string;
+  familyNames: string;
+  identityDocNumber: string | null;
+}>;
+
+const affiliationLabels = [
+  { code: 'student', label: 'Estudiante' },
+  { code: 'teacher', label: 'Docente' },
+  { code: 'staff', label: 'Administrativo/a' },
+  { code: 'alumni', label: 'Egresado/a' },
+  { code: 'older_adult', label: 'Adulto mayor' },
+  { code: 'external', label: 'Persona externa' },
+  { code: 'intern', label: 'Pasante' },
+  { code: 'other', label: 'Otro' },
+] as const;
+const sexLabels = [
+  { code: 'female', label: 'Mujer' },
+  { code: 'male', label: 'Hombre' },
+  { code: 'not_disclosed', label: 'Prefiere no indicar' },
+] as const;
+const channelLabels = [
+  { code: 'institutional_email', label: 'Correo institucional' },
+  { code: 'online_form', label: 'Formulario web' },
+  { code: 'qr_form', label: 'Formulario QR' },
+  { code: 'in_person', label: 'Presencial' },
+  { code: 'phone', label: 'Teléfono' },
+  { code: 'other', label: 'Otro / no especificado' },
+] as const;
+
+function ciNumber(input: CreateCaseInput['person']): string {
+  const number = normalizeIdentityDocumentNumber(input.identityDocNumber);
+  const complement = normalizeIdentityDocumentComplement(input.identityDocComplement);
+  const complete = `${number}${complement ? `-${complement}` : ''}`;
+  if (complete.length > 60)
+    throw new CaseIntakeError('invalid_input', { identityDocComplement: 'too_long' });
+  return complete;
+}
+
+function optionalEmail(value: string | null): string | null {
+  if (value == null || !value.trim()) return null;
+  return normalizeIdentityEmail(value);
+}
+
+function optionalPhone(value: string | null): string | null {
+  const phone = normalizeOptionalText(value);
+  if (!phone) return null;
+  if (phone.length > 50 || !/^\+?[0-9 ().-]+$/u.test(phone) || !/[0-9]/u.test(phone))
+    throw new CaseIntakeError('invalid_input', { contactPhone: 'invalid' });
+  return phone;
+}
+
+function openCaseRows(value: unknown): readonly OpenCase[] {
+  if (!Array.isArray(value)) return [];
+  return value as OpenCase[];
+}
+
+export class PostgresCaseIntakeUnitOfWork implements CaseIntakeUnitOfWork {
+  constructor(
+    private readonly tx: AppTransaction,
+    private readonly actorAccountId: string,
+  ) {}
+
+  async options(): Promise<CaseIntakeOptions> {
+    const [origins, occupations, programs, professionals] = await Promise.all([
+      this.tx.execute<{ id: string; code: string; label: string }>(sql`
+        SELECT id,code,label FROM care.intake_origin WHERE active ORDER BY label COLLATE pg_catalog."es-x-icu",id`),
+      this.tx.execute<{ id: string; code: string; label: string }>(sql`
+        SELECT id,code,label FROM core.occupation WHERE active
+        ORDER BY (code='other'),label COLLATE pg_catalog."es-x-icu",id`),
+      this.tx.execute<{ id: string; name: string; institutionId: string }>(sql`
+        SELECT program.id,program.name,program.institution_id AS "institutionId"
+        FROM core.academic_program program JOIN core.institution institution ON institution.id=program.institution_id
+        WHERE program.active AND institution.active
+          AND (institution.external_code='UCB-COCHABAMBA' OR
+            (institution.kind='ucb_unit' AND lower(institution.name) LIKE '%cochabamba%'))
+        ORDER BY program.name COLLATE pg_catalog."es-x-icu",program.id`),
+      this.tx.execute<{ id: string; name: string }>(sql`
+        SELECT account.id,concat_ws(' ',person.given_names,person.family_names) AS name
+        FROM iam.account account JOIN core.person person ON person.id=account.person_id
+        JOIN iam.account_role assignment ON assignment.account_id=account.id AND assignment.revoked_at IS NULL
+        JOIN iam.role role ON role.id=assignment.role_id AND role.code='psychologist' AND role.active
+        WHERE account.account_status='active' AND person.active
+        ORDER BY lower(concat_ws(' ',person.given_names,person.family_names)) COLLATE pg_catalog."es-x-icu",account.id`),
+    ]);
+    return {
+      affiliationKinds: affiliationLabels,
+      sexValues: sexLabels,
+      sourceChannels: channelLabels,
+      origins: origins.rows,
+      occupations: occupations.rows,
+      programs: programs.rows,
+      professionals: professionals.rows,
+    };
+  }
+
+  async searchPeople(search: string): Promise<readonly PersonSearchResult[]> {
+    const needle = search.normalize('NFC').trim().replace(/[\p{Zs}]+/gu, ' ');
+    if (needle.length < 2) return [];
+    const mayViewAll = await this.isDirector();
+    const rows = await this.tx.execute<PersonSearchResult>(sql`
+      SELECT person.id,person.given_names AS "givenNames",person.family_names AS "familyNames",
+        person.identity_doc_number AS "identityDocNumber",person.birth_date::text AS "birthDate",
+        person.sex_recorded AS "sexRecorded",person.contact_email AS "contactEmail",person.contact_phone AS "contactPhone",
+        affiliation.affiliation_kind AS "affiliationKind",affiliation.academic_program_id AS "academicProgramId",
+        program.name AS "academicProgramName",affiliation.occupation_id AS "occupationId",
+        occupation.code AS "occupationCode",occupation.label AS "occupationLabel",affiliation.occupation_other AS "occupationOther",
+        COALESCE(open_cases.items,'[]'::jsonb) AS "openCases"
+      FROM core.person person
+      LEFT JOIN LATERAL (
+        SELECT item.* FROM core.person_affiliation item
+        WHERE item.person_id=person.id AND item.ended_on IS NULL
+        ORDER BY item.started_on DESC NULLS LAST,item.created_at DESC,item.id LIMIT 1
+      ) affiliation ON true
+      LEFT JOIN core.academic_program program ON program.id=affiliation.academic_program_id
+      LEFT JOIN core.occupation occupation ON occupation.id=affiliation.occupation_id
+      LEFT JOIN LATERAL (
+        SELECT jsonb_agg(jsonb_build_object('id',open_case.id,'code',open_case.case_number,
+          'state',open_case.state,'stateLabel',open_case.state_label,'responsibleName',open_case.responsible_name)
+          ORDER BY open_case.opened_at DESC) AS items
+        FROM (
+          SELECT c.id,c.case_number,c.opened_at,state.code AS state,state.label AS state_label,
+            responsible.name AS responsible_name
+          FROM care.case_file c JOIN care.case_state state ON state.id=c.current_state_id
+          LEFT JOIN LATERAL (
+            SELECT concat_ws(' ',professional.given_names,professional.family_names) AS name
+            FROM care.case_assignment assigned JOIN iam.account account ON account.id=assigned.account_id
+            JOIN core.person professional ON professional.id=account.person_id
+            WHERE assigned.case_id=c.id AND assigned.assignment_kind='responsible' AND assigned.released_at IS NULL
+            LIMIT 1
+          ) responsible ON true
+          WHERE c.person_id=person.id AND c.closed_at IS NULL AND NOT state.is_terminal
+            AND (${mayViewAll} OR c.created_by_account_id=${this.actorAccountId}::uuid)
+          ORDER BY c.opened_at DESC LIMIT 10
+        ) open_case
+      ) open_cases ON true
+      WHERE person.active AND person.identity_doc_number IS NOT NULL AND (
+        strpos(lower(person.identity_doc_number),lower(${needle}))>0 OR
+        strpos(lower(concat_ws(' ',person.given_names,person.family_names)),lower(${needle}))>0
+      )
+      ORDER BY lower(concat_ws(' ',person.family_names,person.given_names)) COLLATE pg_catalog."es-x-icu",person.id
+      LIMIT 20`);
+    for (const row of rows.rows)
+      await this.tx.execute(sql`SELECT audit.log_access('view_person','case_intake_search',${row.id}::uuid,true)`);
+    return rows.rows.map((row) => ({ ...row, openCases: openCaseRows(row.openCases) }));
+  }
+
+  async list(): Promise<readonly CaseSummary[]> {
+    const mayViewAll = await this.isDirector();
+    const rows = await this.tx.execute<CaseSummary>(sql`
+      SELECT c.id,c.case_number AS "caseNumber",state.code AS state,state.label AS "stateLabel",
+        c.opened_at::text AS "openedAt",concat_ws(' ',patient.given_names,patient.family_names) AS "personName",
+        patient.identity_doc_number AS "identityDocNumber",responsible.name AS "responsibleName",
+        creator.name AS "createdByName"
+      FROM care.case_file c
+      JOIN core.person patient ON patient.id=c.person_id
+      JOIN care.case_state state ON state.id=c.current_state_id
+      JOIN LATERAL (
+        SELECT concat_ws(' ',person.given_names,person.family_names) AS name
+        FROM iam.account account JOIN core.person person ON person.id=account.person_id
+        WHERE account.id=c.created_by_account_id
+      ) creator ON true
+      LEFT JOIN LATERAL (
+        SELECT concat_ws(' ',person.given_names,person.family_names) AS name
+        FROM care.case_assignment assignment JOIN iam.account account ON account.id=assignment.account_id
+        JOIN core.person person ON person.id=account.person_id
+        WHERE assignment.case_id=c.id AND assignment.assignment_kind='responsible' AND assignment.released_at IS NULL
+        LIMIT 1
+      ) responsible ON true
+      WHERE ${mayViewAll} OR c.created_by_account_id=${this.actorAccountId}::uuid
+      ORDER BY c.opened_at DESC,c.id DESC`);
+    for (const row of rows.rows)
+      await this.tx.execute(sql`SELECT audit.log_access('view_case','care_case_list',${row.id}::uuid,true)`);
+    return rows.rows;
+  }
+
+  async create(input: CreateCaseInput): Promise<CaseWorkflowView> {
+    const givenNames = normalizeIdentityName(input.person.givenNames, 'givenNames');
+    const familyNames = normalizeIdentityName(input.person.familyNames, 'familyNames');
+    const identityDocNumber = ciNumber(input.person);
+    const reason = normalizeConsultationReason(input.intake.consultationReason);
+    if (!reason || reason.length > 800)
+      throw new CaseIntakeError('invalid_input', { consultationReason: !reason ? 'required' : 'too_long' });
+    const originDetail = normalizeOptionalText(input.intake.originDetail);
+    const occupationOther = normalizeOptionalText(input.person.occupationOther);
+    if (occupationOther && occupationOther.length > 140)
+      throw new CaseIntakeError('invalid_input', { occupationOther: 'too_long' });
+
+    const personId = input.person.id
+      ? await this.updatePerson(input, { givenNames, familyNames, identityDocNumber, occupationOther })
+      : await this.insertPerson(input, { givenNames, familyNames, identityDocNumber, occupationOther });
+
+    const openCases = await this.openCasesForPerson(personId, true);
+    if (input.existingCaseId) {
+      if (input.responsibleAccountId)
+        throw new CaseIntakeError('invalid_input', { responsibleAccountId: 'not_applicable' });
+      const selected = openCases.find((item) => item.id === input.existingCaseId);
+      if (!selected) throw new CaseIntakeError('case_not_linkable');
+      const intakeRequestId = await this.insertIntake(personId, input, reason, originDetail);
+      await this.tx.execute(sql`
+        INSERT INTO care.case_intake_request(case_id,intake_request_id,person_id,linked_by_account_id)
+        VALUES(${selected.id}::uuid,${intakeRequestId}::uuid,${personId}::uuid,${this.actorAccountId}::uuid)`);
+      const detail = await this.readDetail(selected.id, true);
+      return { ...detail, linkedRequest: true };
+    }
+
+    if (!await this.isDirector() && await this.hasOpenCaseOutsideScope(personId))
+      throw new CaseIntakeError('case_outside_scope');
+
+    if (openCases.length && !input.confirmNewCase)
+      throw new CaseIntakeError('open_case_exists', undefined, openCases);
+
+    if (input.responsibleAccountId)
+      await this.assertResponsible(input.responsibleAccountId);
+
+    const intakeRequestId = await this.insertIntake(personId, input, reason, originDetail);
+    const stateCode = input.responsibleAccountId ? 'assigned' : 'waiting';
+    const initial = await this.tx.execute<{ id: string; caseNumber: string }>(sql`
+      SELECT gen_random_uuid() AS id,code AS "caseNumber" FROM (
+        SELECT 'CAS-' || to_char(clock_timestamp() AT TIME ZONE 'America/La_Paz','YYYY') || '-' ||
+          lpad(nextval('care.case_number_seq')::text,6,'0') AS code
+        FROM care.case_state WHERE code=${stateCode} AND active
+      ) generated`);
+    const caseSeed = initial.rows[0];
+    if (!caseSeed) throw new CaseIntakeError('unavailable');
+    const service = await this.tx.execute<{ id: string }>(sql`
+      SELECT id FROM care.service_type WHERE code='psychological_care' AND active`);
+    const serviceId = service.rows[0]?.id;
+    if (!serviceId) throw new CaseIntakeError('unavailable');
+
+    const created = await this.tx.execute<{ id: string }>(sql`
+      INSERT INTO care.case_file(id,case_number,person_id,intake_request_id,service_type_id,
+        current_state_id,created_by_account_id,updated_by_account_id)
+      SELECT ${caseSeed.id}::uuid,${caseSeed.caseNumber},${personId}::uuid,${intakeRequestId}::uuid,
+        ${serviceId}::uuid,state.id,${this.actorAccountId}::uuid,${this.actorAccountId}::uuid
+      FROM care.case_state state WHERE state.code=${stateCode} AND state.active
+      RETURNING id`);
+    const caseId = created.rows[0]?.id;
+    if (!caseId) throw new CaseIntakeError('unavailable');
+    await this.tx.execute(sql`
+      INSERT INTO care.case_intake_request(case_id,intake_request_id,person_id,linked_by_account_id)
+      VALUES(${caseId}::uuid,${intakeRequestId}::uuid,${personId}::uuid,${this.actorAccountId}::uuid)`);
+    if (input.responsibleAccountId)
+      await this.tx.execute(sql`
+        INSERT INTO care.case_assignment(case_id,account_id,assignment_kind,assigned_by_account_id)
+        VALUES(${caseId}::uuid,${input.responsibleAccountId}::uuid,'responsible',${this.actorAccountId}::uuid)`);
+    return this.readDetail(caseId, false);
+  }
+
+  async detail(caseId: string): Promise<CaseWorkflowView> {
+    return this.readDetail(caseId, false);
+  }
+
+  private async insertPerson(
+    input: CreateCaseInput,
+    clean: { givenNames: string; familyNames: string; identityDocNumber: string; occupationOther: string | null },
+  ): Promise<string> {
+    const result = await this.tx.execute<{ id: string }>(sql`
+      INSERT INTO core.person(given_names,family_names,birth_date,sex_recorded,identity_doc_type,
+        identity_doc_number,contact_email,contact_phone,created_by_account_id)
+      VALUES(${clean.givenNames},${clean.familyNames},${input.person.birthDate}::date,
+        ${input.person.sexRecorded},${CI_DOCUMENT_TYPE},${clean.identityDocNumber},
+        ${optionalEmail(input.person.contactEmail)},${optionalPhone(input.person.contactPhone)},${this.actorAccountId}::uuid)
+      RETURNING id`);
+    const id = result.rows[0]?.id;
+    if (!id) throw new CaseIntakeError('unavailable');
+    await this.saveAffiliation(id, input);
+    return id;
+  }
+
+  private async updatePerson(
+    input: CreateCaseInput,
+    clean: { givenNames: string; familyNames: string; identityDocNumber: string; occupationOther: string | null },
+  ): Promise<string> {
+    const id = input.person.id!;
+    const current = await this.tx.execute<PersonRow>(sql`
+      SELECT id,given_names AS "givenNames",family_names AS "familyNames",identity_doc_number AS "identityDocNumber"
+      FROM core.person WHERE id=${id}::uuid AND active FOR UPDATE`);
+    const person = current.rows[0];
+    if (!person) throw new CaseIntakeError('not_found');
+    if (person.identityDocNumber !== clean.identityDocNumber)
+      throw new CaseIntakeError('invalid_input', { identityDocNumber: 'immutable' });
+    await this.tx.execute(sql`
+      UPDATE core.person SET given_names=${clean.givenNames},family_names=${clean.familyNames},
+        birth_date=${input.person.birthDate}::date,sex_recorded=${input.person.sexRecorded},
+        contact_email=${optionalEmail(input.person.contactEmail)},contact_phone=${optionalPhone(input.person.contactPhone)},
+        updated_by_account_id=${this.actorAccountId}::uuid
+      WHERE id=${id}::uuid`);
+    await this.saveAffiliation(id, input);
+    return id;
+  }
+
+  private async saveAffiliation(personId: string, input: CreateCaseInput): Promise<void> {
+    const programId = input.person.academicProgramId;
+    let institutionId: string | null = null;
+    if (programId) {
+      const program = await this.tx.execute<{ institutionId: string }>(sql`
+        SELECT program.institution_id AS "institutionId" FROM core.academic_program program
+        JOIN core.institution institution ON institution.id=program.institution_id
+        WHERE program.id=${programId}::uuid AND program.active AND institution.active`);
+      institutionId = program.rows[0]?.institutionId ?? null;
+      if (!institutionId)
+        throw new CaseIntakeError('invalid_input', { academicProgramId: 'invalid' });
+    }
+    if (input.person.occupationId) {
+      const occupation = await this.tx.execute<{ code: string }>(sql`
+        SELECT code FROM core.occupation WHERE id=${input.person.occupationId}::uuid AND active`);
+      const code = occupation.rows[0]?.code;
+      if (!code) throw new CaseIntakeError('invalid_input', { occupationId: 'invalid' });
+      if (code === 'other' && !normalizeOptionalText(input.person.occupationOther))
+        throw new CaseIntakeError('invalid_input', { occupationOther: 'required' });
+      if (code !== 'other' && normalizeOptionalText(input.person.occupationOther))
+        throw new CaseIntakeError('invalid_input', { occupationOther: 'not_applicable' });
+      if (code !== 'student' && input.person.academicProgramId)
+        throw new CaseIntakeError('invalid_input', { academicProgramId: 'not_applicable' });
+    } else if (normalizeOptionalText(input.person.occupationOther)) {
+      throw new CaseIntakeError('invalid_input', { occupationOther: 'not_applicable' });
+    }
+
+    const current = await this.tx.execute<{
+      id: string;
+      institutionId: string | null;
+      academicProgramId: string | null;
+      affiliationKind: string;
+      occupationId: string | null;
+      occupationOther: string | null;
+      startedOn: string | null;
+    }>(sql`
+      SELECT id,institution_id AS "institutionId",academic_program_id AS "academicProgramId",
+        affiliation_kind AS "affiliationKind",occupation_id AS "occupationId",
+        occupation_other AS "occupationOther",started_on::text AS "startedOn"
+      FROM core.person_affiliation WHERE person_id=${personId}::uuid AND ended_on IS NULL
+      ORDER BY started_on DESC NULLS LAST,created_at DESC,id LIMIT 1 FOR UPDATE`);
+    const old = current.rows[0];
+    const occupationOther = normalizeOptionalText(input.person.occupationOther);
+    const same = old && old.institutionId === institutionId &&
+      old.academicProgramId === programId && old.affiliationKind === input.person.affiliationKind &&
+      old.occupationId === input.person.occupationId && old.occupationOther === occupationOther;
+    if (same) return;
+    const effectiveDate = sql`(clock_timestamp() AT TIME ZONE 'America/La_Paz')::date`;
+    if (old) {
+      await this.tx.execute(sql`
+        UPDATE core.person_affiliation SET ended_on=GREATEST(COALESCE(started_on,${effectiveDate}),${effectiveDate})
+        WHERE id=${old.id}::uuid`);
+    }
+    await this.tx.execute(sql`
+      INSERT INTO core.person_affiliation(person_id,institution_id,academic_program_id,affiliation_kind,
+        occupation_id,occupation_other,started_on)
+      VALUES(${personId}::uuid,${institutionId}::uuid,${programId}::uuid,${input.person.affiliationKind},
+        ${input.person.occupationId}::uuid,${occupationOther},${effectiveDate})`);
+  }
+
+  private async insertIntake(
+    personId: string,
+    input: CreateCaseInput,
+    reason: string,
+    originDetail: string | null,
+  ): Promise<string> {
+    const origin = await this.tx.execute<{ code: string }>(sql`
+      SELECT code FROM care.intake_origin WHERE id=${input.intake.originId}::uuid AND active`);
+    const originCode = origin.rows[0]?.code;
+    if (!originCode) throw new CaseIntakeError('invalid_input', { originId: 'invalid' });
+    if (originCode === 'other' && !originDetail)
+      throw new CaseIntakeError('invalid_input', { originDetail: 'required' });
+    if (originCode !== 'other' && originDetail)
+      throw new CaseIntakeError('invalid_input', { originDetail: 'not_applicable' });
+    const created = await this.tx.execute<{ id: string }>(sql`
+      INSERT INTO care.intake_request(person_id,origin_id,origin_detail,source_channel,request_summary,
+        request_status,received_by_account_id)
+      VALUES(${personId}::uuid,${input.intake.originId}::uuid,${originDetail},${input.intake.sourceChannel},
+        ${reason},'received',${this.actorAccountId}::uuid) RETURNING id`);
+    const id = created.rows[0]?.id;
+    if (!id) throw new CaseIntakeError('unavailable');
+    return id;
+  }
+
+  private async assertResponsible(accountId: string): Promise<void> {
+    const eligible = await this.tx.execute<{ id: string }>(sql`
+      SELECT account.id FROM iam.account account
+      JOIN iam.account_role assignment ON assignment.account_id=account.id AND assignment.revoked_at IS NULL
+      JOIN iam.role role ON role.id=assignment.role_id AND role.code='psychologist' AND role.active
+      JOIN core.person person ON person.id=account.person_id AND person.active
+      WHERE account.id=${accountId}::uuid AND account.account_status='active' LIMIT 1`);
+    if (!eligible.rows[0])
+      throw new CaseIntakeError('invalid_responsible', { responsibleAccountId: 'invalid' });
+  }
+
+  private async openCasesForPerson(personId: string, lock: boolean): Promise<readonly OpenCase[]> {
+    const mayViewAll = await this.isDirector();
+    const rows = await this.tx.execute<OpenCase>(sql`
+      SELECT c.id,c.case_number AS code,state.code AS state,state.label AS "stateLabel",
+        responsible.name AS "responsibleName"
+      FROM care.case_file c JOIN care.case_state state ON state.id=c.current_state_id
+      LEFT JOIN LATERAL (
+        SELECT concat_ws(' ',person.given_names,person.family_names) AS name
+        FROM care.case_assignment assignment JOIN iam.account account ON account.id=assignment.account_id
+        JOIN core.person person ON person.id=account.person_id
+        WHERE assignment.case_id=c.id AND assignment.assignment_kind='responsible' AND assignment.released_at IS NULL
+        LIMIT 1
+      ) responsible ON true
+      WHERE c.person_id=${personId}::uuid AND c.closed_at IS NULL AND NOT state.is_terminal
+        AND (${mayViewAll} OR c.created_by_account_id=${this.actorAccountId}::uuid)
+      ORDER BY c.opened_at DESC LIMIT 10 ${lock ? sql`FOR UPDATE OF c` : sql``}`);
+    return rows.rows;
+  }
+
+  private async hasOpenCaseOutsideScope(personId: string): Promise<boolean> {
+    const result = await this.tx.execute<{ exists: boolean }>(sql`
+      SELECT EXISTS(
+        SELECT 1 FROM care.case_file c JOIN care.case_state state ON state.id=c.current_state_id
+        WHERE c.person_id=${personId}::uuid AND c.closed_at IS NULL AND NOT state.is_terminal
+          AND c.created_by_account_id<>${this.actorAccountId}::uuid
+      ) AS exists`);
+    return result.rows[0]?.exists ?? false;
+  }
+
+  private async readDetail(caseId: string, linkedRequest: boolean): Promise<CaseWorkflowView> {
+    const mayViewAll = await this.isDirector();
+    const result = await this.tx.execute<Omit<CaseWorkflowView, 'stateHistory' | 'linkedRequest'>>(sql`
+      SELECT c.id,c.case_number AS "caseNumber",state.code AS state,state.label AS "stateLabel",
+        c.opened_at::text AS "openedAt",responsible.name AS "responsibleName",
+        creator.name AS "createdByName",
+        jsonb_build_object('id',person.id,'givenNames',person.given_names,'familyNames',person.family_names,
+          'identityDocNumber',person.identity_doc_number,'birthDate',person.birth_date::text,
+          'sexRecorded',person.sex_recorded,'contactEmail',person.contact_email,'contactPhone',person.contact_phone,
+          'affiliationKind',affiliation.affiliation_kind,'academicProgramName',program.name,
+          'occupationLabel',occupation.label,'occupationOther',affiliation.occupation_other) AS person
+      FROM care.case_file c JOIN core.person person ON person.id=c.person_id
+      JOIN care.case_state state ON state.id=c.current_state_id
+      LEFT JOIN LATERAL (
+        SELECT item.* FROM core.person_affiliation item
+        WHERE item.person_id=person.id AND item.ended_on IS NULL
+        ORDER BY item.started_on DESC NULLS LAST,item.created_at DESC,item.id LIMIT 1
+      ) affiliation ON true
+      LEFT JOIN core.academic_program program ON program.id=affiliation.academic_program_id
+      LEFT JOIN core.occupation occupation ON occupation.id=affiliation.occupation_id
+      LEFT JOIN LATERAL (
+        SELECT concat_ws(' ',professional.given_names,professional.family_names) AS name
+        FROM care.case_assignment assignment JOIN iam.account account ON account.id=assignment.account_id
+        JOIN core.person professional ON professional.id=account.person_id
+        WHERE assignment.case_id=c.id AND assignment.assignment_kind='responsible' AND assignment.released_at IS NULL
+        LIMIT 1
+      ) responsible ON true
+      JOIN LATERAL (
+        SELECT concat_ws(' ',person.given_names,person.family_names) AS name
+        FROM iam.account account JOIN core.person person ON person.id=account.person_id
+        WHERE account.id=c.created_by_account_id
+      ) creator ON true
+      WHERE c.id=${caseId}::uuid
+        AND (${mayViewAll} OR c.created_by_account_id=${this.actorAccountId}::uuid) LIMIT 1`);
+    const detail = result.rows[0];
+    if (!detail) throw new CaseIntakeError('not_found');
+    const history = await this.tx.execute<CaseStateEvent>(sql`
+      SELECT event.id,event.changed_at::text AS "changedAt",previous.code AS "fromState",
+        next.code AS "toState",next.label AS "toStateLabel",event.reason
+      FROM care.case_state_history event
+      LEFT JOIN care.case_state previous ON previous.id=event.from_state_id
+      JOIN care.case_state next ON next.id=event.to_state_id
+      WHERE event.case_id=${caseId}::uuid ORDER BY event.event_no`);
+    await this.tx.execute(sql`SELECT audit.log_access('view_case','care_case_workflow',${caseId}::uuid,true)`);
+    await this.tx.execute(sql`SELECT audit.log_access('view_person','care_case_person',${detail.person.id}::uuid,true)`);
+    return { ...detail, stateHistory: history.rows, linkedRequest };
+  }
+
+  private async isDirector(): Promise<boolean> {
+    const result = await this.tx.execute<{ allowed: boolean }>(sql`
+      SELECT EXISTS(
+        SELECT 1 FROM iam.account_role assignment JOIN iam.role role ON role.id=assignment.role_id
+        WHERE assignment.account_id=${this.actorAccountId}::uuid AND assignment.revoked_at IS NULL
+          AND role.active AND role.code='director'
+      ) AS allowed`);
+    return result.rows[0]?.allowed ?? false;
+  }
+}

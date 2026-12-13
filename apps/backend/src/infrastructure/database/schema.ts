@@ -253,9 +253,18 @@ export const accountRoleInIam = iam.table("account_role", {
 	check("account_role_revoker", sql`(revoked_at IS NULL) OR (revoked_by_account_id IS NOT NULL)`),
 ]);
 
+export const intakeOriginInCare = care.table("intake_origin", {
+	id: uuid().defaultRandom().primaryKey().notNull(),
+	code: varchar({ length: 40 }).notNull(),
+	label: varchar({ length: 120 }).notNull(),
+	active: boolean().default(true).notNull(),
+}, (table) => [unique("intake_origin_code_key").on(table.code)]);
+
 export const intakeRequestInCare = care.table("intake_request", {
 	id: uuid().defaultRandom().primaryKey().notNull(),
 	personId: uuid("person_id").notNull(),
+	originId: uuid("origin_id"),
+	originDetail: varchar("origin_detail", { length: 200 }),
 	originatingInstitutionId: uuid("originating_institution_id"),
 	receivedAt: timestamp("received_at", { withTimezone: true, mode: 'string' }).defaultNow().notNull(),
 	sourceChannel: varchar("source_channel", { length: 30 }).notNull(),
@@ -272,6 +281,12 @@ export const intakeRequestInCare = care.table("intake_request", {
 }, (table) => [
 	index("intake_person_idx").using("btree", table.personId.asc().nullsLast()),
 	index("intake_status_received_idx").using("btree", table.requestStatus.asc().nullsLast(), table.receivedAt.desc().nullsFirst()),
+	unique("intake_request_id_person_uq").on(table.id, table.personId),
+	foreignKey({
+			columns: [table.originId],
+			foreignColumns: [intakeOriginInCare.id],
+			name: "intake_request_origin_id_fkey"
+		}).onDelete("restrict"),
 	foreignKey({
 			columns: [table.originatingInstitutionId],
 			foreignColumns: [institutionInCore.id],
@@ -413,6 +428,7 @@ export const caseFileInCare = care.table("case_file", {
 		}).onUpdate("restrict").onDelete("restrict"),
 	unique("case_file_case_number_key").on(table.caseNumber),
 	unique("case_file_intake_request_id_key").on(table.intakeRequestId),
+	unique("case_file_id_person_uq").on(table.id, table.personId),
 	check("case_file_check", sql`(closed_at IS NULL) OR (closed_at >= opened_at)`),
 	check("case_file_version_no_check", sql`version_no > 0`),
 ]);
@@ -1452,11 +1468,20 @@ export const emergencyContactInCore = core.table("emergency_contact", {
 	check("contact_phone_nonempty", sql`length(TRIM(BOTH FROM contact_phone)) > 0`),
 ]);
 
+export const occupationInCore = core.table("occupation", {
+	id: uuid().defaultRandom().primaryKey().notNull(),
+	code: varchar({ length: 40 }).notNull(),
+	label: varchar({ length: 120 }).notNull(),
+	active: boolean().default(true).notNull(),
+}, (table) => [unique("occupation_code_key").on(table.code)]);
+
 export const personAffiliationInCore = core.table("person_affiliation", {
 	id: uuid().defaultRandom().primaryKey().notNull(),
 	personId: uuid("person_id").notNull(),
 	institutionId: uuid("institution_id"),
 	academicProgramId: uuid("academic_program_id"),
+	occupationId: uuid("occupation_id"),
+	occupationOther: varchar("occupation_other", { length: 140 }),
 	affiliationKind: varchar("affiliation_kind", { length: 35 }).notNull(),
 	studentSemester: smallint("student_semester"),
 	startedOn: date("started_on"),
@@ -1466,6 +1491,11 @@ export const personAffiliationInCore = core.table("person_affiliation", {
 }, (table) => [
 	index("affiliation_person_idx").using("btree", table.personId.asc().nullsLast()),
 	index("affiliation_program_idx").using("btree", table.academicProgramId.asc().nullsLast()),
+	foreignKey({
+			columns: [table.occupationId],
+			foreignColumns: [occupationInCore.id],
+			name: "person_affiliation_occupation_id_fkey"
+		}).onDelete("restrict"),
 	foreignKey({
 			columns: [table.academicProgramId, table.institutionId],
 			foreignColumns: [academicProgramInCore.id, academicProgramInCore.institutionId],
@@ -1490,6 +1520,7 @@ export const personAffiliationInCore = core.table("person_affiliation", {
 	check("person_affiliation_check", sql`(ended_on IS NULL) OR (started_on IS NULL) OR (ended_on >= started_on)`),
 	check("person_affiliation_check1", sql`(academic_program_id IS NULL) OR (institution_id IS NOT NULL)`),
 	check("person_affiliation_student_semester_check", sql`(student_semester >= 1) AND (student_semester <= 20)`),
+	check("affiliation_occupation_other_check", sql`(occupation_other IS NULL) OR (length(btrim(occupation_other)) > 0)`),
 ]);
 
 export const personInCore = core.table("person", {
@@ -1527,6 +1558,22 @@ export const personInCore = core.table("person", {
 	check("person_birth_date_not_future", sql`(birth_date IS NULL) OR (birth_date <= CURRENT_DATE)`),
 	check("person_names_nonempty", sql`(length(btrim((given_names)::text)) > 0) AND (length(btrim((family_names)::text)) > 0)`),
 	check("person_sex_catalog", sql`(sex_recorded IS NULL) OR ((sex_recorded)::text = ANY ((ARRAY['female'::character varying, 'male'::character varying, 'intersex'::character varying, 'other'::character varying, 'not_disclosed'::character varying])::text[]))`),
+]);
+
+export const caseIntakeRequestInCare = care.table("case_intake_request", {
+	id: uuid().defaultRandom().primaryKey().notNull(),
+	caseId: uuid("case_id").notNull(),
+	intakeRequestId: uuid("intake_request_id").notNull(),
+	personId: uuid("person_id").notNull(),
+	linkedByAccountId: uuid("linked_by_account_id").notNull(),
+	linkedAt: timestamp("linked_at", { withTimezone: true, mode: 'string' }).default(sql`clock_timestamp()`).notNull(),
+}, (table) => [
+	unique("case_intake_request_uq").on(table.caseId, table.intakeRequestId),
+	unique("case_intake_request_id_uq").on(table.intakeRequestId),
+	index("case_intake_request_case_idx").on(table.caseId, table.linkedAt.desc()),
+	foreignKey({ columns: [table.caseId, table.personId], foreignColumns: [caseFileInCare.id, caseFileInCare.personId], name: "case_intake_request_case_person_fk" }).onDelete("restrict"),
+	foreignKey({ columns: [table.intakeRequestId, table.personId], foreignColumns: [intakeRequestInCare.id, intakeRequestInCare.personId], name: "case_intake_request_intake_person_fk" }).onDelete("restrict"),
+	foreignKey({ columns: [table.linkedByAccountId], foreignColumns: [accountInIam.id], name: "case_intake_request_linked_by_account_id_fkey" }).onDelete("restrict"),
 ]);
 
 export const roomInAgenda = agenda.table("room", {

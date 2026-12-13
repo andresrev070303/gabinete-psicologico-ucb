@@ -78,6 +78,20 @@
       "when": 1796858563520,
       "tag": "0010_scoped_patient_lookup",
       "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1797163200000,
+      "tag": "0011_case_intake",
+      "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "7",
+      "when": 1797163201000,
+      "tag": "0012_case_catalog_and_visibility",
+      "breakpoints": true
     }
   ]
 }

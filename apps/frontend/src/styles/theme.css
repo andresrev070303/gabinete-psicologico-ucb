@@ -1,7 +1,10 @@
 :root {
+  --color-canvas: #f4f7f8;
   --color-gold: #ffc145;
   --color-sky: #2d9cdb;
+  --color-blue: var(--color-sky);
   --color-navy: #1b4f72;
+  --color-text: var(--color-ink);
   --color-cream: #fdf6e3;
   --color-ink: #2c3e50;
   --color-surface: #fff;
@@ -11,18 +14,13 @@
   --color-error: #d32f2f;
   --color-error-soft: #fff1f2;
   --color-success: #1c654d;
-  --radius: 16px;
-  --shadow: 0 10px 36px rgb(27 79 114 / 7%);
-  font-family:
-    'Segoe UI',
-    -apple-system,
-    BlinkMacSystemFont,
-    Arial,
-    sans-serif;
+  --radius: 10px;
+  --shadow: 0 2px 10px rgb(27 79 114 / 5%);
+  font-family: 'Segoe UI', -apple-system, BlinkMacSystemFont, Arial, sans-serif;
   font-size: 16px;
   line-height: 1.55;
   color: var(--color-ink);
-  background: var(--color-cream);
+  background: var(--color-canvas);
   font-synthesis: none;
   text-rendering: optimizeLegibility;
   -webkit-font-smoothing: antialiased;
@@ -35,6 +33,7 @@
 body {
   margin: 0;
   min-width: 320px;
+  background: var(--color-canvas);
 }
 #root {
   min-height: 100svh;
@@ -55,17 +54,17 @@ h4 {
 }
 h1 {
   font-size: 2rem;
-  font-weight: 650;
-  letter-spacing: -0.04em;
+  font-weight: 600;
+  letter-spacing: -0.025em;
 }
 h2 {
   font-size: 1.35rem;
-  font-weight: 650;
-  letter-spacing: -0.025em;
+  font-weight: 600;
+  letter-spacing: -0.015em;
 }
 h3 {
   font-size: 1.05rem;
-  font-weight: 650;
+  font-weight: 600;
 }
 h4 {
   font-size: 1rem;
@@ -84,7 +83,7 @@ button {
   min-height: 42px;
   padding: 0.6rem 1rem;
   border: 1px solid var(--color-border);
-  border-radius: 9px;
+  border-radius: 7px;
   color: var(--color-navy);
   background: var(--color-surface);
   cursor: pointer;
@@ -115,9 +114,9 @@ textarea {
   min-height: 46px;
   padding: 0.7rem 0.9rem;
   color: var(--color-ink);
-  background: var(--color-soft);
-  border: 1px solid #c5d0d9;
-  border-radius: 9px;
+  background: #fbfdff;
+  border: 1px solid #d9e3ec;
+  border-radius: 7px;
 }
 input::placeholder,
 textarea::placeholder {
@@ -173,7 +172,7 @@ fieldset {
   margin: 0;
   padding: 1rem;
   border: 1px solid var(--color-border);
-  border-radius: 10px;
+  border-radius: 8px;
 }
 legend {
   padding: 0 0.4rem;

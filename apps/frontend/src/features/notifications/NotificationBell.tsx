@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { Icon } from '../../components/Icon';
+import { LoadingIndicator } from '../../components/LoadingIndicator';
 import { useAsyncResource, useAsyncMutation } from '../../lib/useAsyncResource';
 import { listNotifications, markNotificationRead } from './notifications.api';
 import type { UserNotification } from './notifications.api';
@@ -102,7 +103,7 @@ export function NotificationBell({
             ×
           </button>
         </header>
-        {resource.busy && <p role="status">Actualizando avisos…</p>}
+        {resource.busy && <LoadingIndicator label="Actualizando avisos" />}
         {(resource.error || mutation.error) && (
           <p role="alert">
             {resource.error || mutation.error}
@@ -171,15 +172,6 @@ export function NotificationBell({
               Anteriores
             </button>
           )}
-          <button
-            type="button"
-            disabled={resource.busy}
-            onClick={() => {
-              void resource.refresh();
-            }}
-          >
-            Actualizar
-          </button>
         </footer>
       </dialog>
     </>

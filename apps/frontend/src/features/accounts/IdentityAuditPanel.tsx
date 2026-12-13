@@ -1,5 +1,7 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { LoadingIndicator } from '../../components/LoadingIndicator';
 import { listIdentityAudit } from './account-lifecycle.api';
+import { useAutoRefresh } from '../../lib/useAutoRefresh';
 import type { IdentityAuditPage } from './accounts.types';
 import {
   formatDateTime,
@@ -44,39 +46,37 @@ function AuditDetails() {
     );
     return () => active.current?.abort();
   }, []);
-  async function load(number: number) {
+  async function load(number: number, silent = false) {
     active.current?.abort();
     const controller = new AbortController();
     active.current = controller;
-    setBusy(true);
+    if (!silent) setBusy(true);
     setError(null);
     try {
       const result = await listIdentityAudit(number, controller.signal);
-      if (!controller.signal.aborted) setPage(result);
+      if (!controller.signal.aborted) {
+        setPage(result);
+        setError(null);
+      }
     } catch (failure) {
       if (!controller.signal.aborted) setError(getUserError(failure));
     } finally {
-      if (!controller.signal.aborted) setBusy(false);
+      if (!controller.signal.aborted && !silent) setBusy(false);
     }
   }
+  const refreshAudit = useCallback(
+    () => load(page?.page ?? 1, true),
+    [page?.page],
+  );
+  useAutoRefresh(refreshAudit, !busy);
   return (
     <div className="accounts-feature" aria-busy={busy}>
       {error && <p role="alert">{error}</p>}
-      <div className="list-toolbar">
-        <div className="list-actions">
-          <button
-            type="button"
-            disabled={busy}
-            onClick={() => {
-              void load(page?.page ?? 1);
-            }}
-          >
-            Actualizar auditoría
-          </button>
-        </div>
-      </div>
       <div className="accounts-panel">
-        {busy && <p role="status">Cargando auditoría…</p>}
+        {busy ? (
+          <div className="accounts-list-loading"><LoadingIndicator label="Cargando auditoría" /></div>
+        ) : (
+          <>
         <div className="accounts-table">
           <table>
             <caption>Operaciones dentro de tu ámbito autorizado</caption>
@@ -134,6 +134,8 @@ function AuditDetails() {
               Página siguiente de auditoría
             </button>
           </nav>
+        )}
+          </>
         )}
       </div>
     </div>

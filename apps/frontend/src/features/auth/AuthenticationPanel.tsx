@@ -90,9 +90,6 @@ export function AuthenticationPanel({
         aria-labelledby="authentication-title"
         aria-busy={state.busy}
       >
-        <span className="access-kicker">
-          <Icon name="shield" /> ACCESO AL GABINETE
-        </span>
         <h1 id="authentication-title">Te damos la bienvenida</h1>
         <p className="access-introduction">
           Ingresa con tu cuenta para continuar.
