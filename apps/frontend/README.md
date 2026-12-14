@@ -19,11 +19,15 @@ Las variables `VITE_*` son públicas: no deben contener contraseñas, tokens ni 
 
 ## Organización
 
-- `src/components`: marca, iconos y composición visual compartida.
+- `src/components`: marca, iconos, controles compartidos de búsqueda, carga y retroalimentación.
 - `src/features/auth`: presentación y estado del acceso; utiliza el cliente HTTP existente.
 - `src/features/accounts`: invitaciones, activación, administración, sesiones y auditoría.
 - `src/features/practicum`: prácticas, tareas, cronómetro y registros de horas.
-- `src/features/agenda`: calendario mensual de consulta, sin citas ni operaciones sobre registros.
+- `src/features/institutional`: gestión unificada de actividades, convenios, proyectos y equipo.
+- `src/features/notifications`: campana de avisos internos persistentes y lectura bajo demanda.
+- `src/features/agenda`: calendario mensual compartido, consulta de feriados y reserva de ambientes.
+- `src/features/cases`: recepción inicial de solicitudes, búsqueda/registro de personas, vinculación/apertura de casos y consulta de workflow.
+- `src/features/health`: verificación del estado de conectividad con el backend y base de datos.
 - `src/features/workspace`: estructura autenticada, navegación por perfil y composición de pantallas.
 - `src/lib`: cliente HTTP y funciones de presentación en español.
 - `src/styles`: colores, tipografía, componentes y adaptación a pantallas pequeñas.
@@ -35,24 +39,24 @@ Esta organización corresponde a la presentación del sistema cliente-servidor c
 | Perfil existente   | Vista preparada                                                                                         |
 | ------------------ | ------------------------------------------------------------------------------------------------------- |
 | Administrador      | Dirección del Gabinete, auditoría autorizada y estado del servicio                                      |
-| Director           | Usuarios autorizados, practicantes, actividades institucionales, agenda, casos, evaluaciones y reportes |
-| Psicólogo          | Agenda, casos, evaluaciones y supervisiones                                                             |
-| Auxiliar / pasante | Mis actividades y horas, práctica y casos asignados                                                     |
-| Tesista            | Proyecto, Mis actividades y horas, práctica y documentos                                                |
+| Director           | Usuarios autorizados, practicantes, gestión institucional, agenda, casos; evaluaciones y reportes (*Próximamente*) |
+| Psicólogo          | Agenda, casos, gestión institucional, prácticas supervisadas; evaluaciones (*Próximamente*)             |
+| Auxiliar / pasante | Mis actividades y horas, agenda, casos, gestión institucional; mi práctica (*Próximamente*)             |
+| Tesista            | Mis actividades y horas, gestión institucional; proyecto, mi práctica y documentos (*Próximamente*)     |
 
 Los menús de cuentas y auditoría requieren los permisos recibidos de la API. Invitación, edición de rol y reincorporación permiten seleccionar un único rol operativo. La edición ofrece **Sin rol operativo** para retirar expresamente el acceso. Las cuentas previas con varios perfiles requieren elegir cuál conservar al editar; abrir el formulario no modifica sus accesos. Sus menús siguen combinándose sin duplicados. El backend también rechaza nuevas asignaciones múltiples. Ocultar controles en el frontend no sustituye la autorización del backend.
 
 Pasante es una denominación de práctica dentro del perfil auxiliar existente; este rediseño no agrega un sexto rol de seguridad.
 
-Usuarios, invitaciones, activación, mi cuenta y auditoría utilizan sus operaciones actuales. Prácticas ya utiliza la API: el estudiante registra tiempo y el Director consulta los mismos registros y totales, sin aprobación. El Psicólogo puede consultar sus prácticas supervisadas. Gestión institucional utiliza su API y los demás módulos futuros muestran **Próximamente**, sin simular guardados.
+Usuarios, invitaciones, activación, mi cuenta, auditoría, prácticas, gestión institucional, notificaciones, agenda y recepción inicial de casos utilizan sus operaciones actuales de la API. Prácticas ya utiliza la API: el estudiante registra tiempo y el Director consulta los mismos registros y totales, sin aprobación; el Psicólogo puede consultar sus prácticas supervisadas. Evaluaciones, Reportes, Proyecto, Documentos y la pestaña de Archivos dentro de un caso muestran **Próximamente** (previstos para la segunda etapa del proyecto), sin simular guardados.
 
 **Usuarios**, **Practicantes** (también las supervisiones del Psicólogo) y **Gestión institucional** comparten la distribución del listado: buscador y acciones fuera de la tarjeta de la tabla, sin títulos repetidos. El componente `ListSearch` consulta la API 300 ms después de la última pulsación; Buscar o Enter aplican inmediatamente el texto y Limpiar vuelve a la primera página sin filtro. Las coincidencias son parciales por nombre/correo/CI en Usuarios, nombre/correo en Practicantes y nombre/institución en Gestión institucional. El filtro se conserva al paginar, actualizar y volver desde un detalle; las peticiones anteriores se cancelan y sus respuestas no pueden reemplazar resultados nuevos. Se puede seguir escribiendo mientras carga y se conservan las filas anteriores hasta recibir la respuesta.
 
-Los tres listados se ordenan en el servidor antes de paginar, por nombre completo o título, con orden español que respeta tildes y ñ y un identificador como desempate. Las personas del equipo y los registros relacionados de Gestión institucional siguen el mismo criterio. Registro de horas y Auditoría también separan sus controles de la tarjeta, pero conservan el orden cronológico de sus historiales. Casos sigue mostrando Próximamente; no existe todavía una tabla de casos que ordenar.
+Los tres listados anteriores se ordenan en el servidor antes de paginar, por nombre completo o título, con orden español que respeta tildes y ñ y un identificador como desempate. Las personas del equipo y los registros relacionados de Gestión institucional siguen el mismo criterio. Registro de horas y Auditoría también separan sus controles de la tarjeta, pero conservan el orden cronológico de sus historiales. En **Casos**, `CasesPanel` muestra la tabla de casos dentro del alcance autorizado, permite filtrar en cliente por nombre, CI o número de caso, abrir el asistente de recepción (`CaseIntakeWizard`) y consultar el workflow y la ficha personal (`CaseWorkflowView`, cuya pestaña Archivos permanece informativa como *Próximamente*).
 
 **Nuevo usuario** abre un modal con nombres y apellidos juntos, correo en una fila completa y CI junto a **Complemento**. Los nombres, apellidos, CI, correo y, para Dirección, un rol operativo son obligatorios; se admite un solo apellido. El CI acepta únicamente dígitos ASCII; el complemento acepta letras ASCII y números, sin espacios internos ni símbolos. Se recortan sus espacios externos y se conserva el CI como texto. El cliente envía las partes separadas y el backend las combina, conservando ceros iniciales y normalizando el complemento a mayúsculas. El rol se muestra en opciones compactas y el modal se adapta a una columna en pantallas pequeñas. La lista muestra el CI completo o **Sin registrar** para cuentas anteriores. Los errores de cada campo y los duplicados aparecen debajo de la entrada correspondiente. El modal se cierra con Cancelar, la X o Escape; mientras se envía, bloquea el cierre y los envíos repetidos. Al crear la invitación, cierra el modal, actualiza la lista y conserva el resultado de entrega o el enlace privado. Al cancelar y volver a abrir, comienza sin datos ni errores anteriores.
 
-**Mi agenda** muestra un calendario mensual para los perfiles que ya incluyen ese menú (Director y Psicólogo). Permite avanzar y retroceder meses, volver a Hoy y reconocer la fecha actual de Bolivia. Las semanas empiezan en lunes. Es un calendario de consulta, sin citas, eventos, solicitudes HTTP ni cambios en Neon.
+**Mi agenda** muestra un calendario mensual compartido (lunes a domingo con domingos bloqueados para reserva, semanas iniciando en lunes y zona horaria de Bolivia) para Dirección, Psicólogo y Auxiliar/pasante. Permite avanzar y retroceder meses, volver a Hoy, filtrar por ambiente (Sala 1, Sala 2, Cámara Gesell y NeuroLab), consultar etiquetas informativas de feriados nacionales y departamentales, y crear, editar o cancelar reservas de ambientes (vinculadas a un caso abierto accesible para Consulta, Evaluación o Sesión, o independientes para Entrevista, Práctica u Otro).
 
 Antes de probar prácticas, aplica la migración del backend siguiendo la [guía de Neon y prácticas](../backend/docs/practicum.md). No se agregan variables de entorno ni cambia `VITE_API_URL=/api`.
 

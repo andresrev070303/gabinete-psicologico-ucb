@@ -24,26 +24,17 @@
 ## Description
 
 Backend del Gabinete de Servicios Psicológicos UCB. Monolito modular por dominios,
-con capas internas y API REST sobre HTTPS. El código de identidad se organiza en
-`src/modules/identity/domain`, `application`, `infrastructure` y `presentation`.
+con capas internas y API REST sobre HTTPS (`src/modules/{identity,practicum,institutional,notifications,agenda,cases}` organizados en `domain`, `application`, `infrastructure` y `presentation`).
+
+Estado actual del avance (50 %): están implementados y probados los módulos de `identity`, `practicum`, `institutional`, `notifications`, `agenda` y la recepción inicial de `cases` (`0000`–`0012`). El seguimiento clínico de sesiones, evaluaciones, gestión documental/archivos, calidad del servicio y reportes estadísticos corresponden a la segunda etapa del desarrollo (actualmente definidos en el esquema DDL base, sin endpoints ni pantallas habilitadas).
 
 ## Agenda compartida y reservas de ambientes
 
-La agenda incorpora vistas de semana y mes, reservas mediante modal y permisos
-para Dirección, Psicólogos y Auxiliares/pasantes. Aplica `0009_room_reservations.sql`
-mediante `npm run db:migrate` antes de desplegar. Consulta las [reglas, pasos de Neon
-y casos ficticios de desarrollo](docs/agenda.md). No repitas el bootstrap ni
-publiques pacientes de prueba en producción.
+La agenda incorpora vista mensual compartida, reservas mediante modal, consulta de feriados nacionales/departamentales y permisos para Dirección, Psicólogos y Auxiliares/pasantes. Aplica `0009_room_reservations.sql` y `0010_scoped_patient_lookup.sql` mediante `npm run db:migrate` antes de desplegar. Consulta las [reglas, pasos de Neon y casos ficticios de desarrollo](docs/agenda.md). No repitas el bootstrap ni publiques pacientes de prueba en producción.
 
 ## Registro inicial de casos
 
-La sección **Casos** implementa la búsqueda/alta de personas, registro de
-solicitud, asignación opcional y visualización del workflow inicial. Antes de
-usarla, aplica las migraciones pendientes con `npm run db:migrate`; este bloque
-añade `0012_case_catalog_and_visibility.sql` para el catálogo de ocupaciones y
-carreras y el alcance por rol. El alcance y los campos están descritos en
-[docs/case-intake.md](docs/case-intake.md). La sección de archivos es sólo
-informativa en esta fase y no recibe documentos.
+La sección **Casos** implementa la búsqueda/alta de personas dentro del ámbito autorizado, registro de solicitud, asignación inicial opcional, vinculación a casos abiertos y visualización del workflow inicial (`En espera` / `Asignado`). Dirección consulta todos los casos; Psicólogos y Auxiliares/pasantes consultan únicamente los casos creados por su propia cuenta o en los que tienen asignación activa (`care.case_assignment`), sin acceso a fichas del personal (`iam.account`) ni a personas fuera de su ámbito. Antes de usarla, aplica las migraciones pendientes con `npm run db:migrate`; este bloque añade `0011_case_intake.sql` y `0012_case_catalog_and_visibility.sql` para el catálogo de ocupaciones y carreras y el alcance por rol. El alcance y los campos están descritos en [docs/case-intake.md](docs/case-intake.md). La sección de archivos es sólo informativa (*Próximamente*) en esta fase y no recibe documentos.
 
 ## Gestión de prácticas: siguiente paso en development
 

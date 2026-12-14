@@ -84,27 +84,25 @@ export class PostgresCaseIntakeUnitOfWork implements CaseIntakeUnitOfWork {
   ) {}
 
   async options(): Promise<CaseIntakeOptions> {
-    const [origins, occupations, programs, professionals] = await Promise.all([
-      this.tx.execute<{ id: string; code: string; label: string }>(sql`
-        SELECT id,code,label FROM care.intake_origin WHERE active ORDER BY label COLLATE pg_catalog."es-x-icu",id`),
-      this.tx.execute<{ id: string; code: string; label: string }>(sql`
-        SELECT id,code,label FROM core.occupation WHERE active
-        ORDER BY (code='other'),label COLLATE pg_catalog."es-x-icu",id`),
-      this.tx.execute<{ id: string; name: string; institutionId: string }>(sql`
-        SELECT program.id,program.name,program.institution_id AS "institutionId"
-        FROM core.academic_program program JOIN core.institution institution ON institution.id=program.institution_id
-        WHERE program.active AND institution.active
-          AND (institution.external_code='UCB-COCHABAMBA' OR
-            (institution.kind='ucb_unit' AND lower(institution.name) LIKE '%cochabamba%'))
-        ORDER BY program.name COLLATE pg_catalog."es-x-icu",program.id`),
-      this.tx.execute<{ id: string; name: string }>(sql`
-        SELECT account.id,concat_ws(' ',person.given_names,person.family_names) AS name
-        FROM iam.account account JOIN core.person person ON person.id=account.person_id
-        JOIN iam.account_role assignment ON assignment.account_id=account.id AND assignment.revoked_at IS NULL
-        JOIN iam.role role ON role.id=assignment.role_id AND role.code='psychologist' AND role.active
-        WHERE account.account_status='active' AND person.active
-        ORDER BY lower(concat_ws(' ',person.given_names,person.family_names)) COLLATE pg_catalog."es-x-icu",account.id`),
-    ]);
+    const origins = await this.tx.execute<{ id: string; code: string; label: string }>(sql`
+      SELECT id,code,label FROM care.intake_origin WHERE active ORDER BY label COLLATE pg_catalog."es-x-icu",id`);
+    const occupations = await this.tx.execute<{ id: string; code: string; label: string }>(sql`
+      SELECT id,code,label FROM core.occupation WHERE active
+      ORDER BY (code='other'),label COLLATE pg_catalog."es-x-icu",id`);
+    const programs = await this.tx.execute<{ id: string; name: string; institutionId: string }>(sql`
+      SELECT program.id,program.name,program.institution_id AS "institutionId"
+      FROM core.academic_program program JOIN core.institution institution ON institution.id=program.institution_id
+      WHERE program.active AND institution.active
+        AND (institution.external_code='UCB-COCHABAMBA' OR
+          (institution.kind='ucb_unit' AND lower(institution.name) LIKE '%cochabamba%'))
+      ORDER BY program.name COLLATE pg_catalog."es-x-icu",program.id`);
+    const professionals = await this.tx.execute<{ id: string; name: string }>(sql`
+      SELECT account.id,concat_ws(' ',person.given_names,person.family_names) AS name
+      FROM iam.account account JOIN core.person person ON person.id=account.person_id
+      JOIN iam.account_role assignment ON assignment.account_id=account.id AND assignment.revoked_at IS NULL
+      JOIN iam.role role ON role.id=assignment.role_id AND role.code='psychologist' AND role.active
+      WHERE account.account_status='active' AND person.active
+      ORDER BY lower(concat_ws(' ',person.given_names,person.family_names)) COLLATE pg_catalog."es-x-icu",account.id`);
     return {
       affiliationKinds: affiliationLabels,
       sexValues: sexLabels,
@@ -152,14 +150,17 @@ export class PostgresCaseIntakeUnitOfWork implements CaseIntakeUnitOfWork {
             LIMIT 1
           ) responsible ON true
           WHERE c.person_id=person.id AND c.closed_at IS NULL AND NOT state.is_terminal
-            AND (${mayViewAll} OR c.created_by_account_id=${this.actorAccountId}::uuid)
+            AND (${mayViewAll} OR ${this.caseScopeSql()})
           ORDER BY c.opened_at DESC LIMIT 10
         ) open_case
       ) open_cases ON true
-      WHERE person.active AND person.identity_doc_number IS NOT NULL AND (
-        strpos(lower(person.identity_doc_number),lower(${needle}))>0 OR
-        strpos(lower(concat_ws(' ',person.given_names,person.family_names)),lower(${needle}))>0
-      )
+      WHERE person.active AND person.identity_doc_number IS NOT NULL
+        AND NOT EXISTS (SELECT 1 FROM iam.account staff WHERE staff.person_id=person.id)
+        AND (${mayViewAll} OR ${this.personScopeSql()})
+        AND (
+          strpos(lower(person.identity_doc_number),lower(${needle}))>0 OR
+          strpos(lower(concat_ws(' ',person.given_names,person.family_names)),lower(${needle}))>0
+        )
       ORDER BY lower(concat_ws(' ',person.family_names,person.given_names)) COLLATE pg_catalog."es-x-icu",person.id
       LIMIT 20`);
     for (const row of rows.rows)
@@ -189,7 +190,7 @@ export class PostgresCaseIntakeUnitOfWork implements CaseIntakeUnitOfWork {
         WHERE assignment.case_id=c.id AND assignment.assignment_kind='responsible' AND assignment.released_at IS NULL
         LIMIT 1
       ) responsible ON true
-      WHERE ${mayViewAll} OR c.created_by_account_id=${this.actorAccountId}::uuid
+      WHERE ${mayViewAll} OR ${this.caseScopeSql()}
       ORDER BY c.opened_at DESC,c.id DESC`);
     for (const row of rows.rows)
       await this.tx.execute(sql`SELECT audit.log_access('view_case','care_case_list',${row.id}::uuid,true)`);
@@ -208,8 +209,9 @@ export class PostgresCaseIntakeUnitOfWork implements CaseIntakeUnitOfWork {
     if (occupationOther && occupationOther.length > 140)
       throw new CaseIntakeError('invalid_input', { occupationOther: 'too_long' });
 
+    const mayViewAll = await this.isDirector();
     const personId = input.person.id
-      ? await this.updatePerson(input, { givenNames, familyNames, identityDocNumber, occupationOther })
+      ? await this.updatePerson(input, { givenNames, familyNames, identityDocNumber, occupationOther }, mayViewAll)
       : await this.insertPerson(input, { givenNames, familyNames, identityDocNumber, occupationOther });
 
     const openCases = await this.openCasesForPerson(personId, true);
@@ -226,7 +228,7 @@ export class PostgresCaseIntakeUnitOfWork implements CaseIntakeUnitOfWork {
       return { ...detail, linkedRequest: true };
     }
 
-    if (!await this.isDirector() && await this.hasOpenCaseOutsideScope(personId))
+    if (!mayViewAll && await this.hasOpenCaseOutsideScope(personId))
       throw new CaseIntakeError('case_outside_scope');
 
     if (openCases.length && !input.confirmNewCase)
@@ -293,11 +295,17 @@ export class PostgresCaseIntakeUnitOfWork implements CaseIntakeUnitOfWork {
   private async updatePerson(
     input: CreateCaseInput,
     clean: { givenNames: string; familyNames: string; identityDocNumber: string; occupationOther: string | null },
+    mayViewAll: boolean,
   ): Promise<string> {
     const id = input.person.id!;
     const current = await this.tx.execute<PersonRow>(sql`
-      SELECT id,given_names AS "givenNames",family_names AS "familyNames",identity_doc_number AS "identityDocNumber"
-      FROM core.person WHERE id=${id}::uuid AND active FOR UPDATE`);
+      SELECT person.id,person.given_names AS "givenNames",person.family_names AS "familyNames",
+        person.identity_doc_number AS "identityDocNumber"
+      FROM core.person person
+      WHERE person.id=${id}::uuid AND person.active
+        AND NOT EXISTS (SELECT 1 FROM iam.account staff WHERE staff.person_id=person.id)
+        AND (${mayViewAll} OR ${this.personScopeSql()})
+      FOR UPDATE`);
     const person = current.rows[0];
     if (!person) throw new CaseIntakeError('not_found');
     if (person.identityDocNumber !== clean.identityDocNumber)
@@ -409,6 +417,8 @@ export class PostgresCaseIntakeUnitOfWork implements CaseIntakeUnitOfWork {
 
   private async openCasesForPerson(personId: string, lock: boolean): Promise<readonly OpenCase[]> {
     const mayViewAll = await this.isDirector();
+    if (lock)
+      await this.tx.execute(sql`SELECT id FROM core.person WHERE id=${personId}::uuid FOR UPDATE`);
     const rows = await this.tx.execute<OpenCase>(sql`
       SELECT c.id,c.case_number AS code,state.code AS state,state.label AS "stateLabel",
         responsible.name AS "responsibleName"
@@ -421,8 +431,8 @@ export class PostgresCaseIntakeUnitOfWork implements CaseIntakeUnitOfWork {
         LIMIT 1
       ) responsible ON true
       WHERE c.person_id=${personId}::uuid AND c.closed_at IS NULL AND NOT state.is_terminal
-        AND (${mayViewAll} OR c.created_by_account_id=${this.actorAccountId}::uuid)
-      ORDER BY c.opened_at DESC LIMIT 10 ${lock ? sql`FOR UPDATE OF c` : sql``}`);
+        AND (${mayViewAll} OR ${this.caseScopeSql()})
+      ORDER BY c.opened_at DESC LIMIT 10`);
     return rows.rows;
   }
 
@@ -431,7 +441,7 @@ export class PostgresCaseIntakeUnitOfWork implements CaseIntakeUnitOfWork {
       SELECT EXISTS(
         SELECT 1 FROM care.case_file c JOIN care.case_state state ON state.id=c.current_state_id
         WHERE c.person_id=${personId}::uuid AND c.closed_at IS NULL AND NOT state.is_terminal
-          AND c.created_by_account_id<>${this.actorAccountId}::uuid
+          AND NOT (${this.caseScopeSql()})
       ) AS exists`);
     return result.rows[0]?.exists ?? false;
   }
@@ -469,7 +479,7 @@ export class PostgresCaseIntakeUnitOfWork implements CaseIntakeUnitOfWork {
         WHERE account.id=c.created_by_account_id
       ) creator ON true
       WHERE c.id=${caseId}::uuid
-        AND (${mayViewAll} OR c.created_by_account_id=${this.actorAccountId}::uuid) LIMIT 1`);
+        AND (${mayViewAll} OR ${this.caseScopeSql()}) LIMIT 1`);
     const detail = result.rows[0];
     if (!detail) throw new CaseIntakeError('not_found');
     const history = await this.tx.execute<CaseStateEvent>(sql`
@@ -482,6 +492,24 @@ export class PostgresCaseIntakeUnitOfWork implements CaseIntakeUnitOfWork {
     await this.tx.execute(sql`SELECT audit.log_access('view_case','care_case_workflow',${caseId}::uuid,true)`);
     await this.tx.execute(sql`SELECT audit.log_access('view_person','care_case_person',${detail.person.id}::uuid,true)`);
     return { ...detail, stateHistory: history.rows, linkedRequest };
+  }
+
+  private caseScopeSql() {
+    return sql`(c.created_by_account_id=${this.actorAccountId}::uuid OR EXISTS(
+      SELECT 1 FROM care.case_assignment scope_assignment
+      WHERE scope_assignment.case_id=c.id
+        AND scope_assignment.account_id=${this.actorAccountId}::uuid
+        AND scope_assignment.released_at IS NULL
+    ))`;
+  }
+
+  private personScopeSql() {
+    return sql`(person.created_by_account_id=${this.actorAccountId}::uuid OR EXISTS(
+      SELECT 1 FROM care.case_file c WHERE c.person_id=person.id AND ${this.caseScopeSql()}
+    ) OR EXISTS(
+      SELECT 1 FROM care.intake_request intake
+      WHERE intake.person_id=person.id AND intake.received_by_account_id=${this.actorAccountId}::uuid
+    ))`;
   }
 
   private async isDirector(): Promise<boolean> {

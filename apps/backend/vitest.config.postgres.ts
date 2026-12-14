@@ -21,6 +21,7 @@ export default defineConfig({
         'src/modules/institutional/**/*.ts',
         'src/modules/notifications/**/*.ts',
         'src/modules/agenda/**/*.ts',
+        'src/modules/cases/**/*.ts',
       ],
       exclude: ['src/**/*.spec.ts'],
       reportsDirectory: './coverage/postgres',

@@ -64,7 +64,7 @@ async function identityCounts() {
     (SELECT count(*)::integer FROM iam.permission) AS permissions,
     (SELECT count(*)::integer FROM iam.role_permission) AS grants,
     (SELECT count(*)::integer FROM core.person) AS people,
-    (SELECT count(*)::integer FROM audit.change_event) AS events`);
+    (SELECT count(*)::integer FROM audit.change_event WHERE system_actor IS DISTINCT FROM 'migration-case-catalog-and-visibility') AS events`);
   return rows[0];
 }
 
@@ -159,7 +159,9 @@ test('creates the first active administrator, verifies its hash and grants exact
 
 test('attributes the entire setup to one system request without recording the password or its hash', async () => {
   await useCase.execute(input);
-  const events = await pool.query('SELECT * FROM audit.change_event');
+  const events = await pool.query(
+    "SELECT * FROM audit.change_event WHERE system_actor IS DISTINCT FROM 'migration-case-catalog-and-visibility'",
+  );
   assert.equal(events.rowCount, 41);
   assert.equal(new Set(events.rows.map((row) => row.request_id)).size, 1);
   for (const event of events.rows) {

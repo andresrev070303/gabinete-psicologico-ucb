@@ -212,7 +212,7 @@ export function CaseIntakeWizard({
           sourceChannel: intake.sourceChannel,
           consultationReason: normalizeText(intake.consultationReason, true),
         },
-        responsibleAccountId: existingCaseId ? null : responsibleAccountId || null,
+        responsibleAccountId: caseChoice === 'link' ? null : responsibleAccountId || null,
         existingCaseId: caseChoice === 'link' ? selectedOpenCase?.id ?? null : null,
         confirmNewCase: caseChoice === 'new' && needsCaseChoice,
       }, signal),
@@ -245,7 +245,7 @@ export function CaseIntakeWizard({
           <div className="case-form-section">
             <h3>Datos de la persona</h3>
             <FormField label="Buscar una persona existente por nombre o CI">
-              {(props) => <input {...props} autoComplete="off" maxLength={80} value={searchText} onChange={(event) => { setSearchText(event.target.value); setSelectedPerson(null); setRegisteringNewPerson(false); }} placeholder="Escribe un nombre o CI para buscar" />}
+              {(props) => <input {...props} autoComplete="off" maxLength={80} value={searchText} onChange={(event) => { setSearchText(event.target.value); setSelectedPerson(null); setRegisteringNewPerson(false); setCaseChoice('new'); setExistingCaseId(''); }} placeholder="Escribe un nombre o CI para buscar" />}
             </FormField>
             {searchText.trim().length >= 2 && !selectedPerson && (
               <div className="case-search-results" aria-live="polite">
