@@ -182,6 +182,7 @@ describe('Account management panels', () => {
     ])
       fireEvent.change(fields.getByLabelText(label), { target: { value } });
     fireEvent.submit(fields.getByRole('form'));
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
     expect(
       fields.getByRole<HTMLButtonElement>('button', { name: 'Cancelar' })
         .disabled,
@@ -505,7 +506,7 @@ describe('Account management panels', () => {
       screen.queryByRole('button', { name: 'Designar Director' }),
     ).toBeNull();
   });
-  it('searches outside the table, resets pagination and retains the applied filter when paging or refreshing', async () => {
+  it('searches outside the table, resets pagination and retains the applied filter during automatic refresh', async () => {
     fetchMock.mockImplementation(async (input) => {
       const url = new URL(String(input));
       return Response.json({
@@ -530,7 +531,11 @@ describe('Account management panels', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Siguiente' }));
     await screen.findByText('Página 2');
     expect(lastUrl().searchParams.get('search')).toBe('Ana Pérez');
-    fireEvent.click(screen.getByRole('button', { name: 'Actualizar cuentas' }));
+    Object.defineProperty(document, 'visibilityState', {
+      configurable: true,
+      value: 'visible',
+    });
+    document.dispatchEvent(new Event('visibilitychange'));
     await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(5));
     expect(lastUrl().searchParams.get('page')).toBe('2');
     expect(lastUrl().searchParams.get('search')).toBe('Ana Pérez');
@@ -582,12 +587,16 @@ describe('Account management panels', () => {
     expect(screen.getByText('Beatriz Candidate')).toBeDefined();
   });
 
-  it('reports an unavailable account list and allows retrying', async () => {
+  it('automatically retries an unavailable account list when the tab becomes visible', async () => {
     fetchMock.mockResolvedValueOnce(new Response(null, { status: 503 }));
     fetchMock.mockResolvedValueOnce(Response.json(page));
     render(<AccountsPanel identity={administrator} />);
     await screen.findByRole('alert');
-    fireEvent.click(screen.getByRole('button', { name: 'Actualizar cuentas' }));
+    Object.defineProperty(document, 'visibilityState', {
+      configurable: true,
+      value: 'visible',
+    });
+    document.dispatchEvent(new Event('visibilitychange'));
     await screen.findByText('Test Candidate');
   });
 });

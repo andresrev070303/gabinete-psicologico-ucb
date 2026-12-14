@@ -121,8 +121,13 @@ describe('Agenda calendar', () => {
     ],
     ['stale', 'Se muestran los últimos feriados departamentales disponibles.'],
   ] as const)(
-    'explains departmental source status without blocking reservations (%s)',
+    'keeps reservations available when departmental holiday source status is %s',
     async (departmentalStatus, message) => {
+      vi.useFakeTimers({ toFake: ['Date'] });
+      vi.setSystemTime(new Date('2026-09-01T16:00:00Z'));
+      vi.mocked(api.getRooms).mockResolvedValueOnce([
+        { id: 'room', name: 'Sala 1', kind: 'consultation' },
+      ]);
       vi.mocked(api.getHolidays).mockResolvedValueOnce({
         items: [],
         nationalStatus: 'available',
@@ -134,14 +139,18 @@ describe('Agenda calendar', () => {
             : '2026-09-01T12:00:00Z',
       });
       render(<AgendaCalendar identity={identity} />);
-      expect(await screen.findByText(message, { exact: false })).toBeDefined();
-      if (departmentalStatus !== 'not_configured')
-        expect(
-          screen
-            .getByRole('link', { name: 'Calendarific' })
-            .getAttribute('href'),
-        ).toBe('https://calendarific.com');
-      expect(screen.getByRole('table')).toBeDefined();
+      const table = await screen.findByRole('table', {
+        name: 'septiembre de 2026',
+      });
+      expect(table).toBeDefined();
+      expect(
+        (
+          screen.getByRole('button', {
+            name: 'Reservar el 2026-09-14',
+          }) as HTMLButtonElement
+        ).disabled,
+      ).toBe(false);
+      expect(screen.queryByText(message, { exact: false })).toBeNull();
     },
   );
   it('refreshes holidays automatically while the calendar remains open', async () => {
@@ -171,8 +180,8 @@ describe('Agenda calendar', () => {
       february.some((day) => day.date === '2028-02-29' && day.inMonth),
     ).toBe(true);
   });
-  it('opens in month view and retains navigation across years and the complete visible range', () => {
-    vi.useFakeTimers();
+  it('opens in month view and retains navigation across years and the complete visible range', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
     vi.setSystemTime(new Date('2026-11-28T16:00:00Z'));
     const { container } = render(<AgendaCalendar identity={identity} />);
     expect(screen.queryByRole('button', { name: /^Semana$/u })).toBeNull();
@@ -185,9 +194,7 @@ describe('Agenda calendar', () => {
       '',
       expect.any(AbortSignal),
     );
-    expect(
-      screen.getByRole('table', { name: 'noviembre de 2026' }),
-    ).toBeDefined();
+    expect(await screen.findByRole('table', { name: 'noviembre de 2026' })).toBeDefined();
     expect(
       container
         .querySelector('time[aria-current="date"]')

@@ -284,7 +284,13 @@ describe('Independent practice activities', () => {
     return screen.findByRole('table');
   }
   async function openCreate() {
-    fireEvent.click(await screen.findByRole('button', { name: 'Crear' }));
+    await waitFor(() =>
+      expect(
+        (screen.getByRole('button', { name: 'Crear' }) as HTMLButtonElement)
+          .disabled,
+      ).toBe(false),
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Crear' }));
     await waitFor(() =>
       expect(
         (screen.getByLabelText('Proyecto') as HTMLInputElement).disabled,

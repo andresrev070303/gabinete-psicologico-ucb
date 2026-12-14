@@ -177,6 +177,7 @@ describe('Operational access screens', () => {
     });
     fireEvent.submit(form);
     fireEvent.submit(form);
+    await waitFor(() => expect(fetcher).toHaveBeenCalledOnce());
     fireEvent(dialog, new Event('cancel', { cancelable: true }));
     expect(
       within(dialog).getByRole<HTMLButtonElement>('button', {
@@ -718,7 +719,7 @@ describe('Operational access screens', () => {
     );
     expect(close).not.toHaveBeenCalled();
   });
-  it('reloads a failed audit query and paginates within the same server scope', async () => {
+  it('automatically reloads a failed audit query and paginates within the same server scope', async () => {
     fetcher.mockResolvedValueOnce(new Response(null, { status: 503 }));
     render(<IdentityAuditPanel />);
     fireEvent.click(screen.getByRole('button', { name: 'Mostrar auditoría' }));
@@ -726,9 +727,11 @@ describe('Operational access screens', () => {
     fetcher.mockResolvedValueOnce(
       Response.json({ items: [], total: 21, page: 1, pageSize: 20 }),
     );
-    fireEvent.click(
-      screen.getByRole('button', { name: 'Actualizar auditoría' }),
-    );
+    Object.defineProperty(document, 'visibilityState', {
+      configurable: true,
+      value: 'visible',
+    });
+    document.dispatchEvent(new Event('visibilitychange'));
     await screen.findByText('Página 1');
     fetcher.mockResolvedValueOnce(
       Response.json({ items: [], total: 21, page: 2, pageSize: 20 }),

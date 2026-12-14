@@ -8,6 +8,8 @@ export default defineConfig({
   root: frontendRoot,
   test: {
     include: ['src/**/*.spec.ts', 'src/**/*.spec.tsx'],
+    pool: 'threads',
+    maxWorkers: 2,
     coverage: {
       provider: 'v8',
       include: ['src/**/*.ts', 'src/**/*.tsx'],

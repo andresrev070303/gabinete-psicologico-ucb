@@ -53,6 +53,7 @@ export function AccountEditor({
   onClose: () => void;
 }) {
   const [busy, setBusy] = useState(false);
+  const submitting = useRef(false);
   const actionFeedback = useActionFeedback();
   const [action, setAction] = useState<AccountAction | null>(null);
   const [feedback, setFeedback] = useState<{
@@ -126,7 +127,7 @@ export function AccountEditor({
     ) => Promise<void | DirectorInvitation>,
   ) {
     event.preventDefault();
-    if (active.current) return;
+    if (active.current || submitting.current) return;
     const data = new FormData(event.currentTarget);
     const errors: FieldErrors = {};
     if (target === 'save') {
@@ -174,6 +175,7 @@ export function AccountEditor({
         return;
       }
     }
+    submitting.current = true;
     if (target === 'save' || target === 'reinvite') {
       const confirmed = await actionFeedback.confirm({
         title: target === 'save' ? 'Guardar cambios' : 'Crear nueva invitación',
@@ -182,7 +184,10 @@ export function AccountEditor({
           : `Se emitirá un enlace nuevo para ${account.email} y se reemplazarán las invitaciones anteriores.`,
         confirmLabel: target === 'save' ? 'Guardar cambios' : 'Crear invitación',
       });
-      if (!confirmed) return;
+      if (!confirmed) {
+        submitting.current = false;
+        return;
+      }
     }
     const controller = new AbortController();
     active.current = controller;
@@ -218,6 +223,7 @@ export function AccountEditor({
         setBusy(false);
         active.current = null;
       }
+      submitting.current = false;
     }
   }
   const saveErrors = errorsFor('save');

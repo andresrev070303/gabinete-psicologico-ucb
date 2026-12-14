@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 import {
+  act,
   cleanup,
   fireEvent,
   render,
@@ -30,9 +31,13 @@ const person = {
   hasRunningTimer: false,
 };
 beforeEach(() => vi.resetAllMocks());
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.useRealTimers();
+});
 
-it('searches the full practitioner directory while typing and preserves the query across pages and refreshes', async () => {
+it('searches the full practitioner directory while typing and preserves the query across pages and automatic refreshes', async () => {
+  vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
   vi.mocked(api.listPractitioners).mockResolvedValue({
     items: [person],
     nextCursor: 'next',
@@ -77,16 +82,9 @@ it('searches the full practitioner directory while typing and preserves the quer
       'Beatriz',
     ),
   );
-  await waitFor(() =>
-    expect(
-      screen.getByRole<HTMLButtonElement>('button', {
-        name: 'Actualizar practicantes',
-      }).disabled,
-    ).toBe(false),
-  );
-  fireEvent.click(
-    screen.getByRole('button', { name: 'Actualizar practicantes' }),
-  );
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(30_000);
+  });
   await waitFor(() => expect(api.listPractitioners).toHaveBeenCalledTimes(5));
   expect(api.listPractitioners).toHaveBeenLastCalledWith(
     'next',
