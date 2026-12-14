@@ -52,7 +52,10 @@ export class PostgresAgendaStore implements AgendaStore {
             throw new AgendaError(
               'constraint' in cause && cause.constraint === 'room_no_overlap'
                 ? 'room_conflict'
-                : 'person_conflict',
+                : 'constraint' in cause &&
+                    cause.constraint === 'reservation_case_no_overlap'
+                  ? 'case_conflict'
+                  : 'person_conflict',
             );
           if (cause.code === '23505') throw new AgendaError('duplicate');
           if (cause.code === '23503')

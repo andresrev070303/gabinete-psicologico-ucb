@@ -231,7 +231,7 @@ test('upgrades an existing installation without replacing the administrator, pas
       'SELECT (SELECT count(*)::int FROM iam.role) AS roles,(SELECT count(*)::int FROM iam.permission) AS permissions,(SELECT count(*)::int FROM iam.role_permission) AS grants',
     )
   ).rows[0];
-  expect(catalog).toEqual({ roles: 5, permissions: 27, grants: 43 });
+  expect(catalog).toEqual({ roles: 5, permissions: 29, grants: 47 });
   const agendaGrants = (
     await owner.query(
       `SELECT r.code AS role,p.code AS permission FROM iam.role_permission rp JOIN iam.role r ON r.id=rp.role_id JOIN iam.permission p ON p.id=rp.permission_id WHERE p.code LIKE 'agenda.%' AND rp.revoked_at IS NULL ORDER BY r.code,p.code`,

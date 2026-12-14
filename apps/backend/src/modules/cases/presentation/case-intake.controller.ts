@@ -1,4 +1,4 @@
-import { Body, Controller, Get, HttpCode, Param, ParseUUIDPipe, Post, Req, UseFilters } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, Param, ParseUUIDPipe, Patch, Post, Req, UseFilters } from '@nestjs/common';
 import { CurrentSession, CurrentUser } from '@nestjs/authentication';
 import { Can } from '@nestjs/authorization';
 import type { Request } from 'express';
@@ -7,7 +7,12 @@ import { identityActor } from '../../identity/presentation/identity-actor.js';
 import { CaseIntakeService } from '../application/case-intake.service.js';
 import { CaseIntakeAccessPolicy } from './case-intake-access.policy.js';
 import { CaseIntakeExceptionFilter } from './case-intake-exception.filter.js';
-import { CaseIntakeInputPipe, parseCreateCase, parsePersonSearch } from './case-intake.inputs.js';
+import {
+  CaseIntakeInputPipe,
+  parseCreateCase,
+  parsePersonSearch,
+  parseUpdateCase,
+} from './case-intake.inputs.js';
 
 @Controller('cases')
 @UseFilters(CaseIntakeExceptionFilter)
@@ -25,7 +30,7 @@ export class CaseIntakeController {
   }
 
   @Get()
-  @Can(CaseIntakeAccessPolicy, 'manage')
+  @Can(CaseIntakeAccessPolicy, 'read')
   list(
     @CurrentUser() user: PublicIdentity,
     @CurrentSession() session: PublicSession,
@@ -57,8 +62,20 @@ export class CaseIntakeController {
     return this.service.create(identityActor(user, session, req), input);
   }
 
+  @Patch(':id')
+  @Can(CaseIntakeAccessPolicy, 'edit')
+  update(
+    @CurrentUser() user: PublicIdentity,
+    @CurrentSession() session: PublicSession,
+    @Req() req: Request,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body(new CaseIntakeInputPipe(parseUpdateCase)) input: ReturnType<typeof parseUpdateCase>,
+  ) {
+    return this.service.update(identityActor(user, session, req), id, input);
+  }
+
   @Get(':id/workflow')
-  @Can(CaseIntakeAccessPolicy, 'manage')
+  @Can(CaseIntakeAccessPolicy, 'read')
   detail(
     @CurrentUser() user: PublicIdentity,
     @CurrentSession() session: PublicSession,

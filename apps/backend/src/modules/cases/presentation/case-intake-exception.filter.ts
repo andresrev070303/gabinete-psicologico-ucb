@@ -18,6 +18,7 @@ export class CaseIntakeExceptionFilter implements ExceptionFilter {
       case_not_linkable: 409,
       case_outside_scope: 409,
       invalid_responsible: 409,
+      version_conflict: 409,
       unavailable: 503,
     };
     const response = host.switchToHttp().getResponse<Response>();

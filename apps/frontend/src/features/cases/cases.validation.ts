@@ -63,6 +63,7 @@ export const caseErrorMessages = {
   open_case_exists: 'La persona ya tiene un caso abierto. Actualiza la búsqueda y elige vincularlo o confirma que es otro caso.',
   case_not_linkable: 'El caso seleccionado ya no está abierto. Actualiza la búsqueda.',
   case_outside_scope: 'Esta persona tiene un caso abierto que no puedes consultar. Solicita a Dirección que revise o vincule la nueva solicitud.',
-  invalid_responsible: 'Selecciona un psicólogo activo como responsable.',
+  invalid_responsible: 'Selecciona un responsable válido para este caso.',
+  version_conflict: 'El caso cambió en otra ventana. Cierra y vuelve a abrirlo para ver los datos actuales.',
   unavailable: 'No pudimos guardar el caso. Intenta nuevamente.',
 };

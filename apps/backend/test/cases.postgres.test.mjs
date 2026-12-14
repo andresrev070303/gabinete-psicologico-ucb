@@ -146,9 +146,21 @@ afterAll(async () => {
   await fixture?.close();
 });
 
-test('CP-C02 & CP-C03: opens waiting cases without responsible and assigned cases with responsible in one transaction', async () => {
+test('CP-C02 & CP-C03: opens waiting/assigned cases, allows psychologist->self/assistant only, and blocks assistant intake', async () => {
+  // Assistants cannot create cases, search intake people, or read intake options.
+  await call('post', '/cases', casePayload(), assistant).expect(403);
+  await call('post', '/cases/intake/people/search', { search: 'Lucía' }, assistant).expect(403);
+  await call('get', '/cases/intake/options', undefined, assistant).expect(403);
+
+  // Psychologist options include self and active assistants, excluding other psychologists.
+  const psychOptions = (await call('get', '/cases/intake/options', undefined, psychologistA).expect(200)).body;
+  expect(psychOptions.professionals.some((p) => p.id === psychologistA.id)).toBe(true);
+  expect(psychOptions.professionals.some((p) => p.id === assistant.id)).toBe(true);
+  expect(psychOptions.professionals.some((p) => p.id === psychologistB.id)).toBe(false);
+
+  // Director opens a waiting case without responsible.
   const waiting = (
-    await call('post', '/cases', casePayload(), assistant).expect(201)
+    await call('post', '/cases', casePayload(), director).expect(201)
   ).body;
   expect(waiting.state).toBe('waiting');
   expect(waiting.stateLabel).toBe('En espera');
@@ -156,7 +168,16 @@ test('CP-C02 & CP-C03: opens waiting cases without responsible and assigned case
   expect(waiting.stateHistory).toHaveLength(1);
   expect(waiting.stateHistory[0].toState).toBe('waiting');
 
-  const assigned = (
+  // Psychologist opens a case assigned to themselves and another assigned to an assistant,
+  // but is rejected when attempting to assign to another psychologist.
+  await call(
+    'post',
+    '/cases',
+    casePayload({ responsibleAccountId: psychologistB.id }),
+    psychologistA,
+  ).expect(409);
+
+  const psychSelfCase = (
     await call(
       'post',
       '/cases',
@@ -164,15 +185,28 @@ test('CP-C02 & CP-C03: opens waiting cases without responsible and assigned case
         person: { givenNames: 'Lucía', familyNames: 'Mendoza' },
         responsibleAccountId: psychologistA.id,
       }),
-      director,
+      psychologistA,
     ).expect(201)
   ).body;
-  expect(assigned.state).toBe('assigned');
-  expect(assigned.stateLabel).toBe('Asignado');
-  expect(assigned.responsibleName).toContain('Psicóloga');
+  expect(psychSelfCase.state).toBe('assigned');
+  expect(psychSelfCase.responsibleAccountId).toBe(psychologistA.id);
+
+  const psychToAssistant = (
+    await call(
+      'post',
+      '/cases',
+      casePayload({
+        person: { givenNames: 'Mateo', familyNames: 'Quiroga' },
+        responsibleAccountId: assistant.id,
+      }),
+      psychologistA,
+    ).expect(201)
+  ).body;
+  expect(psychToAssistant.state).toBe('assigned');
+  expect(psychToAssistant.responsibleAccountId).toBe(assistant.id);
 
   // Duplicate CI is rejected cleanly with 409 and does not create partial intake/case rows.
-  const duplicateCi = assigned.person.identityDocNumber;
+  const duplicateCi = psychSelfCase.person.identityDocNumber;
   const beforeCases = Number(
     (await fixture.owner.query('SELECT count(*) FROM care.case_file')).rows[0].count,
   );
@@ -189,7 +223,7 @@ test('CP-C02 & CP-C03: opens waiting cases without responsible and assigned case
   expect(afterCases).toBe(beforeCases);
 });
 
-test('CP-C01 & CP-C06: enforces creator + assignment case visibility, excludes out-of-scope/staff people, and audits access', async () => {
+test('CP-C01 & CP-C06: enforces creator + assignment case visibility (including assistants), excludes out-of-scope/staff people, and audits access', async () => {
   const directorAssignedToA = (
     await call(
       'post',
@@ -197,6 +231,18 @@ test('CP-C01 & CP-C06: enforces creator + assignment case visibility, excludes o
       casePayload({
         person: { givenNames: 'Caso', familyNames: 'Asignado' },
         responsibleAccountId: psychologistA.id,
+      }),
+      director,
+    ).expect(201)
+  ).body;
+
+  const directorAssignedToAssistant = (
+    await call(
+      'post',
+      '/cases',
+      casePayload({
+        person: { givenNames: 'Caso', familyNames: 'Auxiliar' },
+        responsibleAccountId: assistant.id,
       }),
       director,
     ).expect(201)
@@ -217,7 +263,15 @@ test('CP-C01 & CP-C06: enforces creator + assignment case visibility, excludes o
   // Director sees all cases.
   const directorList = (await call('get', '/cases', undefined, director).expect(200)).body;
   expect(directorList.some((c) => c.id === directorAssignedToA.id)).toBe(true);
+  expect(directorList.some((c) => c.id === directorAssignedToAssistant.id)).toBe(true);
   expect(directorList.some((c) => c.id === onlyB.id)).toBe(true);
+
+  // Assistant sees only assigned cases and can open their workflow.
+  const assistantList = (await call('get', '/cases', undefined, assistant).expect(200)).body;
+  expect(assistantList.some((c) => c.id === directorAssignedToAssistant.id)).toBe(true);
+  expect(assistantList.some((c) => c.id === onlyB.id)).toBe(false);
+  await call('get', `/cases/${directorAssignedToAssistant.id}/workflow`, undefined, assistant).expect(200);
+  await call('get', `/cases/${onlyB.id}/workflow`, undefined, assistant).expect(404);
 
   // Psychologist A sees cases created by director when assigned via care.case_assignment,
   // and does NOT see Psychologist B's unrelated cases.
@@ -286,6 +340,68 @@ test('CP-C01 & CP-C06: enforces creator + assignment case visibility, excludes o
   // Unauthorized roles receive 403.
   await call('get', '/cases', undefined, admin).expect(403);
   await call('get', '/cases', undefined, degreeStudent).expect(403);
+});
+
+test('Director edits existing case with optimistic locking, transitions waiting -> assigned, and blocks operational edits', async () => {
+  const created = (
+    await call(
+      'post',
+      '/cases',
+      casePayload({ person: { givenNames: 'Sofía', familyNames: 'Morales' } }),
+      director,
+    ).expect(201)
+  ).body;
+  expect(created.state).toBe('waiting');
+  expect(created.version).toBe(1);
+
+  const updateBody = {
+    version: created.version,
+    person: {
+      id: created.person.id,
+      givenNames: 'Sofía Valeria',
+      familyNames: 'Morales Díaz',
+      identityDocNumber: created.person.identityDocNumber,
+      identityDocComplement: '',
+      birthDate: '2001-03-10',
+      sexRecorded: 'female',
+      affiliationKind: 'student',
+      academicProgramId: created.person.academicProgramId,
+      occupationId: created.person.occupationId,
+      occupationOther: null,
+      contactEmail: 'sofia@ucb.edu.bo',
+      contactPhone: '+591 70001122',
+    },
+    intake: {
+      originId: created.intake.originId,
+      originDetail: created.intake.originDetail,
+      sourceChannel: 'in_person',
+      consultationReason: 'Motivo actualizado por Dirección tras entrevista inicial.',
+    },
+    responsibleAccountId: assistant.id,
+  };
+
+  // Non-directors cannot edit cases.
+  await call('patch', `/cases/${created.id}`, updateBody, psychologistA).expect(403);
+  await call('patch', `/cases/${created.id}`, updateBody, assistant).expect(403);
+
+  // Director assigns assistant (transitions waiting -> assigned) and updates person + intake.
+  const edited = (
+    await call('patch', `/cases/${created.id}`, updateBody, director).expect(200)
+  ).body;
+  expect(edited.state).toBe('assigned');
+  expect(edited.responsibleAccountId).toBe(assistant.id);
+  expect(edited.person.givenNames).toBe('Sofía Valeria');
+  expect(edited.intake.consultationReason).toBe('Motivo actualizado por Dirección tras entrevista inicial.');
+  expect(edited.stateHistory.map((e) => [e.fromState, e.toState])).toEqual([
+    [null, 'waiting'],
+    ['waiting', 'assigned'],
+  ]);
+  expect(edited.version).toBeGreaterThan(1);
+
+  // Stale version fails with 409 version_conflict.
+  await call('patch', `/cases/${created.id}`, updateBody, director)
+    .expect(409)
+    .then((res) => expect(res.body.code).toBe('version_conflict'));
 });
 
 test('CP-C04 & CP-C05: links follow-up intake requests cleanly and enforces composite person foreign keys in PostgreSQL', async () => {

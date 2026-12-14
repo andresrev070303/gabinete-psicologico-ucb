@@ -165,9 +165,18 @@ export class PostgresAgendaUnitOfWork implements AgendaUnitOfWork {
     input: NewReservation,
     period: { startsAt: string; endsAt: string },
   ): Promise<ReservationDetails> {
-    const professional = this.identity.roles.includes('psychologist')
-      ? this.identity.accountId
+    const assigned = input.caseId
+      ? (
+          await this.tx.execute<{ accountId: string }>(
+            sql`SELECT account_id AS "accountId" FROM care.case_assignment WHERE case_id=${input.caseId}::uuid AND assignment_kind='responsible' AND released_at IS NULL LIMIT 1`,
+          )
+        ).rows[0]?.accountId ?? null
       : null;
+    const professional =
+      assigned ??
+      (this.identity.roles.includes('psychologist')
+        ? this.identity.accountId
+        : null);
     await this.tx
       .execute(sql`INSERT INTO agenda.appointment(id,room_id,case_id,appointment_kind,starts_at,ends_at,booked_by_account_id,professional_account_id,is_room_reservation,operational_note,request_fingerprint)
       VALUES(${input.id}::uuid,${input.roomId}::uuid,${input.caseId}::uuid,${input.kind},${period.startsAt}::timestamptz,${period.endsAt}::timestamptz,${this.identity.accountId}::uuid,${professional}::uuid,true,${input.note},${this.fingerprint(input)})`);

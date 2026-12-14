@@ -6,8 +6,10 @@ import type {
   CaseStateEvent,
   CaseWorkflowView,
   CreateCaseInput,
+  IntakeDraft,
   OpenCase,
   PersonSearchResult,
+  UpdateCaseInput,
 } from './cases.types';
 
 const isCatalogValue = (value: unknown) => isRecord(value) &&
@@ -17,7 +19,9 @@ const isCatalogOption = (value: unknown) => isRecord(value) &&
 const isProgram = (value: unknown) => isRecord(value) &&
   ['id','name','institutionId'].every((key) => typeof value[key] === 'string');
 const isProfessional = (value: unknown) => isRecord(value) &&
-  ['id','name'].every((key) => typeof value[key] === 'string');
+  ['id','name'].every((key) => typeof value[key] === 'string') &&
+  (value.role === undefined || value.role === 'psychologist' || value.role === 'assistant') &&
+  (value.roleLabel === undefined || typeof value.roleLabel === 'string');
 const isOpenCase = (value: unknown): value is OpenCase => isRecord(value) &&
   ['id','code','state','stateLabel'].every((key) => typeof value[key] === 'string') &&
   isNullableText(value.responsibleName);
@@ -37,13 +41,21 @@ const isStateEvent = (value: unknown): value is CaseStateEvent => isRecord(value
 const isCaseSummary = (value: unknown): value is CaseSummary => isRecord(value) &&
   ['id','caseNumber','state','stateLabel','openedAt','personName','identityDocNumber','createdByName'].every((key) => typeof value[key] === 'string') &&
   isNullableText(value.responsibleName);
+const isIntake = (value: unknown): value is IntakeDraft => isRecord(value) &&
+  ['originId', 'sourceChannel', 'consultationReason'].every((key) => typeof value[key] === 'string') &&
+  isNullableText(value.originDetail);
 const isWorkflow = (value: unknown): value is CaseWorkflowView => {
   if (!isRecord(value) || !isRecord(value.person)) return false;
   const person = value.person;
   return ['id','caseNumber','state','stateLabel','openedAt'].every((key) => typeof value[key] === 'string') &&
+    (value.version === undefined || typeof value.version === 'number') &&
+    (value.responsibleAccountId === undefined || isNullableText(value.responsibleAccountId)) &&
     typeof value.linkedRequest === 'boolean' && isNullableText(value.responsibleName) && typeof value.createdByName === 'string' &&
     ['id','givenNames','familyNames','identityDocNumber'].every((key) => typeof person[key] === 'string') &&
+    (person.academicProgramId === undefined || isNullableText(person.academicProgramId)) &&
+    (person.occupationId === undefined || isNullableText(person.occupationId)) &&
     ['birthDate','sexRecorded','contactEmail','contactPhone','affiliationKind','academicProgramName','occupationLabel','occupationOther'].every((key) => isNullableText(person[key])) &&
+    (value.intake === undefined || value.intake === null || isIntake(value.intake)) &&
     Array.isArray(value.stateHistory) && value.stateHistory.every(isStateEvent);
 };
 
@@ -65,6 +77,9 @@ export const searchPeople = (search: string, signal: AbortSignal) =>
 
 export const createCase = (input: CreateCaseInput, signal: AbortSignal) =>
   requestJson('cases', signal, isWorkflow, { ...options, method: 'POST', input });
+
+export const updateCase = (id: string, input: UpdateCaseInput, signal: AbortSignal) =>
+  requestJson(`cases/${encodeURIComponent(id)}`, signal, isWorkflow, { ...options, method: 'PATCH', input });
 
 export const getCaseWorkflow = (id: string, signal: AbortSignal) =>
   requestJson(`cases/${encodeURIComponent(id)}/workflow`, signal, isWorkflow, { messages: caseErrorMessages });

@@ -35,6 +35,7 @@ export const validationMessages = {
   date: {
     required: 'Selecciona una fecha.',
     invalid_date: 'Ingresa una fecha válida.',
+    past_date: 'Selecciona una fecha igual o posterior a hoy.',
     sunday: 'Las reservas se realizan de lunes a sábado.',
   },
   startTime: {
@@ -64,20 +65,24 @@ export function draftErrors(
   now = Date.now(),
 ): FormErrors {
   const errors: FormErrors = {};
+  const today = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'America/La_Paz',
+  }).format(new Date(now));
   if (!input.roomId) errors.roomId = reference.required;
   if (!reservationKinds.includes(input.kind))
     errors.kind = reference.invalid_choice;
-  if (!validDate(input.date))
-    errors.date = validationMessages.date.invalid_date;
+  const hasValidDate = validDate(input.date);
+  if (!hasValidDate) errors.date = validationMessages.date.invalid_date;
+  else if (input.date < today) errors.date = validationMessages.date.past_date;
   else if (new Date(`${input.date}T00:00:00Z`).getUTCDay() === 0)
     errors.date = validationMessages.date.sunday;
   for (const field of ['startTime', 'endTime'] as const)
     if (!/^([01]\d|2[0-3]):[0-5]\d$/u.test(input[field]))
       errors[field] = validationMessages[field].invalid_time;
-  if (!errors.date && !errors.startTime && !errors.endTime) {
+  if (hasValidDate && !errors.startTime && !errors.endTime) {
     const start = Date.parse(`${input.date}T${input.startTime}:00-04:00`),
       end = Date.parse(`${input.date}T${input.endTime}:00-04:00`);
-    if (start <= now)
+    if (!errors.date && start <= now)
       errors.startTime = validationMessages.startTime.past_start;
     if (end <= start)
       errors.endTime = validationMessages.endTime.end_before_start;

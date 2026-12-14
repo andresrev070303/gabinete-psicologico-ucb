@@ -1,7 +1,12 @@
 export type CatalogValue = Readonly<{ code: string; label: string }>;
 export type CatalogOption = CatalogValue & Readonly<{ id: string }>;
 export type ProgramOption = Readonly<{ id: string; name: string; institutionId: string }>;
-export type ProfessionalOption = Readonly<{ id: string; name: string }>;
+export type ProfessionalOption = Readonly<{
+  id: string;
+  name: string;
+  role?: 'psychologist' | 'assistant';
+  roleLabel?: string;
+}>;
 
 export type CaseIntakeOptions = Readonly<{
   affiliationKinds: readonly CatalogValue[];
@@ -56,17 +61,26 @@ export type PersonDraft = Readonly<{
   contactPhone: string | null;
 }>;
 
+export type IntakeDraft = Readonly<{
+  originId: string;
+  originDetail: string | null;
+  sourceChannel: string;
+  consultationReason: string;
+}>;
+
 export type CreateCaseInput = Readonly<{
   person: PersonDraft;
-  intake: Readonly<{
-    originId: string;
-    originDetail: string | null;
-    sourceChannel: string;
-    consultationReason: string;
-  }>;
+  intake: IntakeDraft;
   responsibleAccountId: string | null;
   existingCaseId: string | null;
   confirmNewCase: boolean;
+}>;
+
+export type UpdateCaseInput = Readonly<{
+  version: number;
+  person: PersonDraft;
+  intake: IntakeDraft;
+  responsibleAccountId: string | null;
 }>;
 
 export type CaseStateEvent = Readonly<{
@@ -81,9 +95,11 @@ export type CaseStateEvent = Readonly<{
 export type CaseWorkflowView = Readonly<{
   id: string;
   caseNumber: string;
+  version?: number;
   state: string;
   stateLabel: string;
   openedAt: string;
+  responsibleAccountId?: string | null;
   responsibleName: string | null;
   createdByName: string;
   person: Readonly<{
@@ -96,10 +112,13 @@ export type CaseWorkflowView = Readonly<{
     contactEmail: string | null;
     contactPhone: string | null;
     affiliationKind: string | null;
+    academicProgramId?: string | null;
     academicProgramName: string | null;
+    occupationId?: string | null;
     occupationLabel: string | null;
     occupationOther: string | null;
   }>;
+  intake?: IntakeDraft | null;
   stateHistory: readonly CaseStateEvent[];
   linkedRequest: boolean;
 }>;

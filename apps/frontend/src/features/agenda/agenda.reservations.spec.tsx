@@ -325,4 +325,18 @@ it('validates required cases, duration and Sunday on the client', () => {
   expect(
     draftErrors({ ...draft, date: '2099-01-05', caseId: 'case' }),
   ).toMatchObject({ endTime: expect.any(String) });
+
+  const now = Date.parse('2026-12-14T18:16:00Z'); // 14:16 in Bolivia (-04:00)
+  expect(
+    draftErrors(
+      { ...draft, date: '2026-12-10', startTime: '15:05', endTime: '16:05', kind: 'practice' },
+      now,
+    ),
+  ).toEqual({ date: 'Selecciona una fecha igual o posterior a hoy.' });
+  expect(
+    draftErrors(
+      { ...draft, date: '2026-12-14', startTime: '13:00', endTime: '14:00', kind: 'practice' },
+      now,
+    ),
+  ).toEqual({ startTime: 'Selecciona una hora futura.' });
 });

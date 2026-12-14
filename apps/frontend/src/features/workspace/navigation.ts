@@ -2,6 +2,7 @@ import type { IconName } from '../../components/Icon';
 import type { AuthenticatedIdentity } from '../auth/auth.types';
 import { canReadInstitutional } from '../institutional/institutional-access';
 import { canReadAgenda } from '../agenda/agenda-access';
+import { canReadCases } from '../cases/cases-access';
 import {
   canManagePractice,
   canReadOwnPractice,
@@ -120,7 +121,7 @@ const sectionsByRole: Readonly<Record<string, readonly WorkspaceSection[]>> = {
     'supervisions',
     'institutional',
   ],
-  assistant: ['hours', 'my-practice', 'agenda', 'cases', 'institutional'],
+  assistant: ['hours', 'agenda', 'cases', 'institutional'],
   degree_student: [
     'project',
     'hours',
@@ -162,7 +163,7 @@ export function getNavigation(
         id === 'agenda'
           ? canReadAgenda(identity)
           : id === 'cases'
-            ? identity.permissions.includes('cases.intake.manage')
+            ? canReadCases(identity)
           : id === 'institutional'
             ? canReadInstitutional(identity)
             : id === 'practicum'

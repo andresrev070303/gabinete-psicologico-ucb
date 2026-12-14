@@ -15,7 +15,12 @@ import {
   normalizeIdentityName,
 } from '../../identity/domain/identity-input.js';
 import { IdentityInputError } from '../../identity/domain/identity-input-error.js';
-import type { CreateCaseInput, IntakeDraft, PersonDraft } from '../application/case-intake.contracts.js';
+import type {
+  CreateCaseInput,
+  IntakeDraft,
+  PersonDraft,
+  UpdateCaseInput,
+} from '../application/case-intake.contracts.js';
 import { affiliationKinds, sexValues, sourceChannels, validBirthDate } from '../domain/case-intake.rules.js';
 
 function object(value: unknown, allowed: readonly string[]): Record<string, unknown> {
@@ -109,6 +114,20 @@ export const parseCreateCase = (value: unknown): CreateCaseInput => {
   });
 };
 
+export const parseUpdateCase = (value: unknown): UpdateCaseInput => {
+  const input = object(value, ['version', 'person', 'intake', 'responsibleAccountId']);
+  return validateFields({
+    version: () => {
+      if (typeof input.version !== 'number' || !Number.isInteger(input.version) || input.version < 1)
+        throw new InputIssue('invalid_input');
+      return input.version;
+    },
+    person: () => personInput(input.person),
+    intake: () => intakeInput(input.intake),
+    responsibleAccountId: () => nullableId(input.responsibleAccountId),
+  });
+};
+
 export class CaseIntakeInputPipe<T> implements PipeTransform<unknown, T> {
   constructor(private readonly parse: (value: unknown) => T) {}
   transform(value: unknown): T {
@@ -119,7 +138,7 @@ export class CaseIntakeInputPipe<T> implements PipeTransform<unknown, T> {
       throw new BadRequestException({
         statusCode: 400,
         code: 'invalid_input',
-        message: 'Revisa los datos del nuevo caso.',
+        message: 'invalid_input',
       });
     }
   }

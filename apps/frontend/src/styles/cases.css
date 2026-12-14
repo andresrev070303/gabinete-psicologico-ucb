@@ -365,7 +365,8 @@
 .case-file-placeholder-icon { display: grid; place-items: center; width: 3rem; height: 3rem; border-radius: 50%; background: var(--color-soft); color: var(--color-navy); font-size: 1.6rem; }
 .case-files-placeholder p,
 .case-files-placeholder small { color: var(--color-muted); }
-.case-workspace-actions { justify-content: flex-end; }
+.case-workspace-actions { justify-content: flex-end; gap: 0.75rem; }
+.case-table-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 0.5rem; }
 
 @media (max-width: 700px) {
   .case-list-heading { align-items: flex-start; flex-direction: column; }

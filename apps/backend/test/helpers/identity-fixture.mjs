@@ -78,29 +78,6 @@ export async function createIdentityFixture({
     if (agenda) await owner.query('SELECT agenda.install_booking_catalog()');
     if (cases) {
       await owner.query('SELECT care.install_case_intake_catalog()');
-      const client = await owner.connect();
-      try {
-        await client.query('BEGIN');
-        await client.query(
-          "SELECT audit.set_system_context('fixture-case-intake',gen_random_uuid())",
-        );
-        await client.query(`
-          INSERT INTO iam.role_permission(role_id,permission_id)
-          SELECT r.id,p.id
-          FROM iam.role r
-          JOIN iam.permission p ON p.code='cases.intake.manage' AND p.active
-          WHERE r.code='psychologist' AND r.active
-            AND NOT EXISTS (
-              SELECT 1 FROM iam.role_permission rp
-              WHERE rp.role_id=r.id AND rp.permission_id=p.id AND rp.revoked_at IS NULL
-            )`);
-        await client.query('COMMIT');
-      } catch (error) {
-        await client.query('ROLLBACK');
-        throw error;
-      } finally {
-        client.release();
-      }
     }
     await control.query(
       `CREATE ROLE "${role}" LOGIN PASSWORD '${rolePassword}' NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOBYPASSRLS`,
@@ -133,8 +110,8 @@ export async function createIdentityFixture({
           care.case_state_history,care.case_intake_request,iam.account,iam.role,
           iam.account_role TO "${role}";
         GRANT INSERT,UPDATE ON core.person,core.person_affiliation TO "${role}";
-        GRANT INSERT ON care.intake_request,care.case_file,care.case_assignment,
-          care.case_intake_request,care.case_state_history TO "${role}";
+        GRANT INSERT,UPDATE ON care.intake_request,care.case_file,care.case_assignment TO "${role}";
+        GRANT INSERT ON care.case_intake_request,care.case_state_history TO "${role}";
         GRANT USAGE,SELECT ON SEQUENCE care.case_number_seq TO "${role}";
         GRANT EXECUTE ON FUNCTION audit.log_access(text,text,uuid,boolean) TO "${role}"`);
     url.password = rolePassword;

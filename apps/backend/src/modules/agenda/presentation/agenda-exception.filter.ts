@@ -13,6 +13,7 @@ export class AgendaExceptionFilter implements ExceptionFilter {
       invalid_input: 400,
       invalid_reference: 409,
       room_conflict: 409,
+      case_conflict: 409,
       person_conflict: 409,
       version_conflict: 409,
       immutable_case: 409,

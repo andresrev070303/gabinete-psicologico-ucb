@@ -24,6 +24,45 @@ export const sourceChannels = [
   'other',
 ] as const;
 
+export type CaseActorIdentity = Readonly<{
+  accountId: string;
+  roles: readonly string[];
+  permissions: readonly string[];
+}>;
+
+export function canReadCases(
+  identity: Omit<CaseActorIdentity, 'accountId'> | null | undefined,
+): boolean {
+  return Boolean(
+    identity &&
+      identity.roles.some((role) =>
+        ['director', 'psychologist', 'assistant'].includes(role),
+      ) &&
+      (identity.permissions.includes('cases.read') ||
+        identity.permissions.includes('cases.intake.manage')),
+  );
+}
+
+export function canIntakeCases(
+  identity: Omit<CaseActorIdentity, 'accountId'> | null | undefined,
+): boolean {
+  return Boolean(
+    identity &&
+      identity.roles.some((role) => ['director', 'psychologist'].includes(role)) &&
+      identity.permissions.includes('cases.intake.manage'),
+  );
+}
+
+export function canEditCases(
+  identity: Omit<CaseActorIdentity, 'accountId'> | null | undefined,
+): boolean {
+  return Boolean(
+    identity &&
+      identity.roles.includes('director') &&
+      identity.permissions.includes('cases.manage'),
+  );
+}
+
 export type CaseIntakeErrorCode =
   | 'forbidden'
   | 'not_found'
@@ -33,6 +72,7 @@ export type CaseIntakeErrorCode =
   | 'case_not_linkable'
   | 'case_outside_scope'
   | 'invalid_responsible'
+  | 'version_conflict'
   | 'unavailable';
 
 export class CaseIntakeError extends Error {

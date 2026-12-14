@@ -92,6 +92,13 @@
       "when": 1797163201000,
       "tag": "0012_case_catalog_and_visibility",
       "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "7",
+      "when": 1797269800000,
+      "tag": "0013_cases_roles_and_agenda_locks",
+      "breakpoints": true
     }
   ]
 }

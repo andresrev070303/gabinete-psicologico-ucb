@@ -2,8 +2,17 @@ import { IdentityTransactions } from '../../identity/infrastructure/identity-tra
 import { IdentityOperationError } from '../../identity/application/account-management.contracts.js';
 import type { AuditContext } from '../../../infrastructure/database/audited-transaction.js';
 import type { AppTransaction } from '../../../infrastructure/database/database.types.js';
-import type { CaseIntakeStore, CaseIntakeUnitOfWork } from '../application/case-intake.contracts.js';
-import { CaseIntakeError } from '../domain/case-intake.rules.js';
+import type {
+  CaseIntakeStore,
+  CaseIntakeUnitOfWork,
+  CaseOperation,
+} from '../application/case-intake.contracts.js';
+import {
+  CaseIntakeError,
+  canEditCases,
+  canIntakeCases,
+  canReadCases,
+} from '../domain/case-intake.rules.js';
 import { PostgresCaseIntakeUnitOfWork } from './postgres-case-intake.unit-of-work.js';
 
 export class PostgresCaseIntakeStore implements CaseIntakeStore {
@@ -11,19 +20,32 @@ export class PostgresCaseIntakeStore implements CaseIntakeStore {
 
   async run<T>(
     actor: AuditContext,
-    mutation: boolean,
+    options: Readonly<{ operation: CaseOperation; mutation: boolean }>,
     work: (unit: CaseIntakeUnitOfWork) => Promise<T>,
   ): Promise<T> {
     try {
       return await this.access.runVerified(
         actor,
         {
-          permission: 'cases.intake.manage',
-          mutation,
+          mutation: options.mutation,
           governance: false,
           recent: false,
         },
-        async (tx: AppTransaction) => work(new PostgresCaseIntakeUnitOfWork(tx, actor.accountId)),
+        async (tx: AppTransaction, state) => {
+          const identity = {
+            accountId: actor.accountId,
+            roles: state.roles,
+            permissions: state.permissions,
+          };
+          const allowed =
+            options.operation === 'edit'
+              ? canEditCases(identity)
+              : options.operation === 'intake'
+                ? canIntakeCases(identity)
+                : canReadCases(identity);
+          if (!allowed) throw new CaseIntakeError('forbidden');
+          return work(new PostgresCaseIntakeUnitOfWork(tx, identity));
+        },
       );
     } catch (error) {
       if (error instanceof CaseIntakeError) throw error;

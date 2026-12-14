@@ -13,7 +13,10 @@ import type {
 const messages = {
   room_conflict:
     'El ambiente acaba de ser reservado en ese horario. Elige otro ambiente u horario.',
-  person_conflict: 'Ya tienes una reserva que coincide con ese horario.',
+  case_conflict:
+    'Este caso ya tiene una reserva activa en ese horario en otro ambiente.',
+  person_conflict:
+    'La persona o el responsable asignado ya tiene una reserva que coincide con ese horario.',
   version_conflict:
     'La reserva cambió en otra ventana. Cierra el formulario y vuelve a abrirla para ver los datos actuales.',
   historical_reservation:

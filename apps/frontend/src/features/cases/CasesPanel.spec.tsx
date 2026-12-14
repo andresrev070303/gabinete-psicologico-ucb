@@ -8,6 +8,7 @@ import {
   within,
 } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { ActionFeedbackProvider } from '../../components/ActionFeedback';
 import { CasesPanel } from './CasesPanel';
 import * as api from './cases.api';
 
@@ -16,6 +17,7 @@ vi.mock('./cases.api', () => ({
   getCases: vi.fn(),
   searchPeople: vi.fn(),
   createCase: vi.fn(),
+  updateCase: vi.fn(),
   getCaseWorkflow: vi.fn(),
 }));
 
@@ -25,17 +27,44 @@ const directorIdentity = {
   familyNames: 'Espada',
   email: 'director@ucb.edu.bo',
   roles: ['director'],
-  permissions: ['cases.intake.manage'],
+  permissions: ['cases.read', 'cases.intake.manage', 'cases.manage'],
+};
+
+const psychologistIdentity = {
+  accountId: 'prof-1',
+  givenNames: 'Ana',
+  familyNames: 'Pérez',
+  email: 'ana@ucb.edu.bo',
+  roles: ['psychologist'],
+  permissions: ['cases.read', 'cases.intake.manage'],
+};
+
+const assistantIdentity = {
+  accountId: 'asst-1',
+  givenNames: 'Mateo',
+  familyNames: 'Quispe',
+  email: 'mateo@ucb.edu.bo',
+  roles: ['assistant'],
+  permissions: ['cases.read'],
 };
 
 const optionsFixture = {
   affiliationKinds: [{ code: 'student', label: 'Estudiante' }],
   sexValues: [{ code: 'female', label: 'Mujer' }],
   sourceChannels: [{ code: 'in_person', label: 'Presencial' }],
-  origins: [{ id: 'origin-1', code: 'student_wellbeing', label: 'Bienestar Estudiantil' }],
-  occupations: [{ id: 'occ-1', code: 'student', label: 'Estudiante' }],
+  origins: [
+    { id: 'origin-other', code: 'other', label: 'Otro' },
+    { id: 'origin-1', code: 'student_wellbeing', label: 'Bienestar Estudiantil' },
+  ],
+  occupations: [
+    { id: 'occ-other', code: 'other', label: 'Otro' },
+    { id: 'occ-1', code: 'student', label: 'Estudiante' },
+  ],
   programs: [{ id: 'prog-1', name: 'Psicología', institutionId: 'inst-1' }],
-  professionals: [{ id: 'prof-1', name: 'Lic. Ana Pérez' }],
+  professionals: [
+    { id: 'prof-1', name: 'Lic. Ana Pérez', role: 'psychologist' as const, roleLabel: 'Psicólogo' },
+    { id: 'asst-1', name: 'Mateo Quispe', role: 'assistant' as const, roleLabel: 'Auxiliar / pasante' },
+  ],
 };
 
 const sampleCase = {
@@ -53,9 +82,11 @@ const sampleCase = {
 const workflowFixture = {
   id: 'case-1',
   caseNumber: 'CAS-2026-000001',
+  version: 1,
   state: 'assigned',
   stateLabel: 'Asignado',
   openedAt: '2026-12-10T14:00:00Z',
+  responsibleAccountId: 'prof-1',
   responsibleName: 'Lic. Ana Pérez',
   createdByName: 'Carla Espada',
   person: {
@@ -68,9 +99,17 @@ const workflowFixture = {
     contactEmail: 'lucia@ucb.edu.bo',
     contactPhone: '70012345',
     affiliationKind: 'student',
+    academicProgramId: 'prog-1',
     academicProgramName: 'Psicología',
+    occupationId: 'occ-1',
     occupationLabel: 'Estudiante',
     occupationOther: null,
+  },
+  intake: {
+    originId: 'origin-1',
+    originDetail: null,
+    sourceChannel: 'in_person',
+    consultationReason: 'Dificultades de adaptación.',
   },
   stateHistory: [
     {
@@ -79,7 +118,7 @@ const workflowFixture = {
       fromState: null,
       toState: 'assigned',
       toStateLabel: 'Asignado',
-      reason: 'Asignación inicial',
+      reason: 'Apertura del caso',
     },
   ],
   linkedRequest: false,
@@ -91,6 +130,12 @@ beforeEach(() => {
   vi.mocked(api.searchPeople).mockResolvedValue([]);
   vi.mocked(api.getCaseWorkflow).mockResolvedValue(workflowFixture);
   vi.mocked(api.createCase).mockResolvedValue(workflowFixture);
+  vi.mocked(api.updateCase).mockResolvedValue({
+    ...workflowFixture,
+    version: 2,
+    responsibleAccountId: 'asst-1',
+    responsibleName: 'Mateo Quispe',
+  });
   vi.spyOn(HTMLDialogElement.prototype, 'showModal').mockImplementation(function (
     this: HTMLDialogElement,
   ) {
@@ -110,7 +155,11 @@ afterEach(() => {
 });
 
 it('lists cases, filters by name/CI/number, and opens the workflow, person, and files tabs', async () => {
-  render(<CasesPanel identity={directorIdentity} showCreator />);
+  render(
+    <ActionFeedbackProvider>
+      <CasesPanel identity={directorIdentity} showCreator />
+    </ActionFeedbackProvider>,
+  );
 
   expect(await screen.findByText('Lucía Mendoza')).toBeDefined();
   expect(screen.getByText('Registrado por')).toBeDefined();
@@ -163,7 +212,11 @@ it('preserves selected responsibleAccountId when switching from link to creating
     },
   ]);
 
-  render(<CasesPanel identity={directorIdentity} showCreator />);
+  render(
+    <ActionFeedbackProvider>
+      <CasesPanel identity={directorIdentity} showCreator />
+    </ActionFeedbackProvider>,
+  );
   await screen.findByText('Lucía Mendoza');
 
   fireEvent.click(screen.getByRole('button', { name: '+ Registrar caso' }));
@@ -179,7 +232,6 @@ it('preserves selected responsibleAccountId when switching from link to creating
   });
   fireEvent.click(resultButton);
 
-  // Switch from linking to opening an independent case.
   fireEvent.click(
     within(dialog).getByLabelText(/Crear un caso independiente/u),
   );
@@ -193,11 +245,14 @@ it('preserves selected responsibleAccountId when switching from link to creating
   fireEvent.change(within(dialog).getByLabelText(/Motivo de consulta/u), {
     target: { value: 'Nueva consulta independiente.' },
   });
-  fireEvent.change(within(dialog).getByLabelText(/Psicólogo responsable/u), {
+  fireEvent.change(within(dialog).getByLabelText(/Responsable del caso/u), {
     target: { value: 'prof-1' },
   });
 
   fireEvent.click(within(dialog).getByRole('button', { name: 'Crear caso' }));
+
+  const confirmButton = await screen.findByRole('button', { name: 'Registrar caso' });
+  fireEvent.click(confirmButton);
 
   await waitFor(() => expect(api.createCase).toHaveBeenCalledTimes(1));
   expect(vi.mocked(api.createCase).mock.calls[0]?.[0]).toMatchObject({
@@ -205,4 +260,67 @@ it('preserves selected responsibleAccountId when switching from link to creating
     confirmNewCase: true,
     responsibleAccountId: 'prof-1',
   });
+});
+
+it('lets director edit an existing case using the same prefilled modal with confirmation', async () => {
+  render(
+    <ActionFeedbackProvider>
+      <CasesPanel identity={directorIdentity} showCreator />
+    </ActionFeedbackProvider>,
+  );
+  await screen.findByText('Lucía Mendoza');
+
+  fireEvent.click(screen.getByRole('button', { name: 'Editar' }));
+  const dialog = await screen.findByRole('dialog');
+
+  expect(within(dialog).getByRole('heading', { name: /Editar caso CAS-2026-000001/u })).toBeDefined();
+  expect((within(dialog).getByLabelText(/Nombres/u) as HTMLInputElement).value).toBe('Lucía');
+  expect((within(dialog).getByLabelText(/Responsable del caso/u) as HTMLSelectElement).value).toBe('prof-1');
+
+  fireEvent.change(within(dialog).getByLabelText(/Responsable del caso/u), {
+    target: { value: 'asst-1' },
+  });
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Guardar cambios' }));
+
+  const confirmTitle = await screen.findByRole('heading', {
+    name: 'Guardar cambios del caso',
+  });
+  const confirmDialog = confirmTitle.closest('dialog')!;
+  fireEvent.click(within(confirmDialog).getByRole('button', { name: 'Guardar cambios' }));
+
+  await waitFor(() => expect(api.updateCase).toHaveBeenCalledTimes(1));
+  expect(vi.mocked(api.updateCase).mock.calls[0]?.[0]).toBe('case-1');
+  expect(vi.mocked(api.updateCase).mock.calls[0]?.[1]).toMatchObject({
+    version: 1,
+    responsibleAccountId: 'asst-1',
+  });
+});
+
+it('defaults psychologist responsible to themselves and hides creation/editing from assistants', async () => {
+  render(
+    <ActionFeedbackProvider>
+      <CasesPanel identity={psychologistIdentity} showCreator={false} />
+    </ActionFeedbackProvider>,
+  );
+  await screen.findByText('Lucía Mendoza');
+  expect(screen.queryByRole('button', { name: 'Editar' })).toBeNull();
+
+  fireEvent.click(screen.getByRole('button', { name: '+ Registrar caso' }));
+  const dialog = await screen.findByRole('dialog');
+  expect((within(dialog).getByLabelText(/Responsable del caso/u) as HTMLSelectElement).value).toBe('prof-1');
+  const originOptions = within(within(dialog).getByLabelText(/Origen de la solicitud/u)).getAllByRole('option');
+  expect(originOptions.map((o) => o.textContent).at(-1)).toBe('Otro');
+  cleanup();
+
+  vi.mocked(api.getCaseIntakeOptions).mockClear();
+  render(
+    <ActionFeedbackProvider>
+      <CasesPanel identity={assistantIdentity} showCreator={false} />
+    </ActionFeedbackProvider>,
+  );
+  await screen.findByText('Lucía Mendoza');
+  expect(screen.queryByRole('button', { name: '+ Registrar caso' })).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Editar' })).toBeNull();
+  expect(screen.getByRole('button', { name: 'Ver caso' })).toBeDefined();
+  expect(api.getCaseIntakeOptions).not.toHaveBeenCalled();
 });

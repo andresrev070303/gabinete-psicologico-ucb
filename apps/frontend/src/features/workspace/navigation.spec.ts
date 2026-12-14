@@ -20,7 +20,7 @@ describe('Workspace navigation', () => {
   it.each([
     ['director', ['practicum', 'institutional', 'reports']],
     ['psychologist', ['cases', 'supervisions']],
-    ['assistant', ['hours', 'my-practice']],
+    ['assistant', ['hours']],
     ['degree_student', ['project', 'hours', 'documents']],
   ])(
     'prepares the %s workspace without exposing unfinished operations',
@@ -69,6 +69,13 @@ describe('Workspace navigation', () => {
     expect(items.filter((item) => item.id === 'cases')).toHaveLength(1);
     expect(items.find((item) => item.id === 'system')).toBeUndefined();
     expect(items.find((item) => item.id === 'project')).toBeDefined();
+  });
+
+  it('hides Mi práctica from assistant and enables Casos with cases.read', () => {
+    const items = getNavigation(identity(['assistant'], ['cases.read']));
+    expect(items.find((item) => item.id === 'my-practice')).toBeUndefined();
+    expect(items.find((item) => item.id === 'hours')?.label).toBe('Mis actividades y horas');
+    expect(items.find((item) => item.id === 'cases')?.available).toBe(true);
   });
 
   it('keeps an account without a recognized role limited to home and its own profile', () => {

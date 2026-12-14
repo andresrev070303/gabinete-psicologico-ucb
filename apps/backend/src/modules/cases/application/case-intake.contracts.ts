@@ -1,5 +1,7 @@
 import type { AuditContext } from '../../../infrastructure/database/audited-transaction.js';
 
+export type CaseOperation = 'read' | 'intake' | 'edit';
+
 export type PersonDraft = Readonly<{
   id: string | null;
   givenNames: string;
@@ -31,6 +33,20 @@ export type CreateCaseInput = Readonly<{
   confirmNewCase: boolean;
 }>;
 
+export type UpdateCaseInput = Readonly<{
+  version: number;
+  person: PersonDraft;
+  intake: IntakeDraft;
+  responsibleAccountId: string | null;
+}>;
+
+export type ProfessionalOption = Readonly<{
+  id: string;
+  name: string;
+  role: 'psychologist' | 'assistant';
+  roleLabel: string;
+}>;
+
 export type CaseIntakeOptions = Readonly<{
   affiliationKinds: readonly Readonly<{ code: string; label: string }>[];
   sexValues: readonly Readonly<{ code: string; label: string }>[];
@@ -38,7 +54,7 @@ export type CaseIntakeOptions = Readonly<{
   origins: readonly Readonly<{ id: string; code: string; label: string }>[];
   occupations: readonly Readonly<{ id: string; code: string; label: string }>[];
   programs: readonly Readonly<{ id: string; name: string; institutionId: string }>[];
-  professionals: readonly Readonly<{ id: string; name: string }>[];
+  professionals: readonly ProfessionalOption[];
 }>;
 
 export type OpenCase = Readonly<{
@@ -80,9 +96,11 @@ export type CaseStateEvent = Readonly<{
 export type CaseWorkflowView = Readonly<{
   id: string;
   caseNumber: string;
+  version: number;
   state: string;
   stateLabel: string;
   openedAt: string;
+  responsibleAccountId: string | null;
   responsibleName: string | null;
   createdByName: string;
   person: Readonly<{
@@ -95,10 +113,13 @@ export type CaseWorkflowView = Readonly<{
     contactEmail: string | null;
     contactPhone: string | null;
     affiliationKind: string | null;
+    academicProgramId: string | null;
     academicProgramName: string | null;
+    occupationId: string | null;
     occupationLabel: string | null;
     occupationOther: string | null;
   }>;
+  intake: IntakeDraft | null;
   stateHistory: readonly CaseStateEvent[];
   linkedRequest: boolean;
 }>;
@@ -120,9 +141,14 @@ export interface CaseIntakeUnitOfWork {
   list(): Promise<readonly CaseSummary[]>;
   searchPeople(search: string): Promise<readonly PersonSearchResult[]>;
   create(input: CreateCaseInput): Promise<CaseWorkflowView>;
+  update(caseId: string, input: UpdateCaseInput): Promise<CaseWorkflowView>;
   detail(caseId: string): Promise<CaseWorkflowView>;
 }
 
 export interface CaseIntakeStore {
-  run<T>(actor: AuditContext, mutation: boolean, work: (unit: CaseIntakeUnitOfWork) => Promise<T>): Promise<T>;
+  run<T>(
+    actor: AuditContext,
+    options: Readonly<{ operation: CaseOperation; mutation: boolean }>,
+    work: (unit: CaseIntakeUnitOfWork) => Promise<T>,
+  ): Promise<T>;
 }

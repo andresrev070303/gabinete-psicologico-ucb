@@ -18,6 +18,7 @@ export type AgendaErrorCode =
   | 'invalid_input'
   | 'invalid_reference'
   | 'room_conflict'
+  | 'case_conflict'
   | 'person_conflict'
   | 'version_conflict'
   | 'immutable_case'
@@ -93,17 +94,23 @@ export function schedule(
   now: string,
 ) {
   const errors: Record<string, string> = {};
-  if (!validDate(date)) errors.date = 'invalid_date';
+  const today = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'America/La_Paz',
+  }).format(new Date(now));
+  const hasValidDate = validDate(date);
+  if (!hasValidDate) errors.date = 'invalid_date';
+  else if (date < today) errors.date = 'past_date';
   else if (new Date(`${date}T00:00:00Z`).getUTCDay() === 0)
     errors.date = 'sunday';
   const clock = /^([01]\d|2[0-3]):[0-5]\d$/u;
   if (!clock.test(startTime)) errors.startTime = 'invalid_time';
   if (!clock.test(endTime)) errors.endTime = 'invalid_time';
-  if (Object.keys(errors).length)
+  if (Object.keys(errors).length && (!hasValidDate || errors.startTime || errors.endTime))
     throw new AgendaError('invalid_input', errors);
   const startsAt = new Date(`${date}T${startTime}:00-04:00`).toISOString();
   const endsAt = new Date(`${date}T${endTime}:00-04:00`).toISOString();
-  if (Date.parse(startsAt) <= Date.parse(now)) errors.startTime = 'past_start';
+  if (!errors.date && Date.parse(startsAt) <= Date.parse(now))
+    errors.startTime = 'past_start';
   const duration = Date.parse(endsAt) - Date.parse(startsAt);
   if (duration <= 0) errors.endTime = 'end_before_start';
   else if (duration > 120 * 60_000) errors.endTime = 'too_long';

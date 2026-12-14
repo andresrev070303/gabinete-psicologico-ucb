@@ -578,6 +578,105 @@ test('prevents simultaneous assistant reservations across different rooms withou
     true,
   );
 });
+
+test('prevents double-booking the same case across rooms and enforces assigned responsible availability across actors', async () => {
+  // Director reserves Sala 1 for unassigned case[2]; attempting a concurrent reservation
+  // for the same case[2] in Sala 2 (with no shared professional) triggers case_conflict.
+  await create(
+    draft({
+      date: '2099-01-08',
+      startTime: '08:00',
+      endTime: '09:00',
+      roomId: rooms[0].id,
+      kind: 'consultation',
+      caseId: cases[2],
+    }),
+    director,
+  );
+  await expect(
+    fixture.asActor({ accountId: psychologist.id, sessionId: psychologist.sessionId }, (tx) =>
+      tx.query(
+        `INSERT INTO agenda.appointment(id,room_id,case_id,appointment_kind,starts_at,ends_at,booked_by_account_id,professional_account_id,is_room_reservation,request_fingerprint)
+         VALUES($1,$2,$3,'evaluation','2099-01-08T08:00:00-04:00','2099-01-08T09:00:00-04:00',$4,NULL,false,$5)`,
+        [randomUUID(), rooms[1].id, cases[2], psychologist.id, randomUUID()],
+      ),
+    ),
+  ).rejects.toMatchObject({ code: '23P01', constraint: 'reservation_case_no_overlap' });
+
+  // Director reserves Sala 1 for case[0] (assigned to psychologist); psychologist cannot book
+  // the same case in Sala 2 nor book Sala 2 for a practice at the same time.
+  await create(
+    draft({
+      date: '2099-01-08',
+      startTime: '09:00',
+      endTime: '10:00',
+      roomId: rooms[0].id,
+      kind: 'consultation',
+      caseId: cases[0],
+    }),
+    director,
+  );
+  await call(
+    'post',
+    '/agenda/reservations',
+    draft({
+      date: '2099-01-08',
+      startTime: '09:00',
+      endTime: '10:00',
+      roomId: rooms[1].id,
+      kind: 'session',
+      caseId: cases[0],
+    }),
+    psychologist,
+  )
+    .expect(409)
+    .then((res) => expect(['case_conflict', 'person_conflict']).toContain(res.body.code));
+
+  await call(
+    'post',
+    '/agenda/reservations',
+    draft({
+      date: '2099-01-08',
+      startTime: '09:00',
+      endTime: '10:00',
+      roomId: rooms[1].id,
+      kind: 'practice',
+      caseId: null,
+    }),
+    psychologist,
+  )
+    .expect(409)
+    .then((res) => expect(res.body.code).toBe('person_conflict'));
+
+  // Symmetrically, if assistant personally reserves Sala 1 (practice), Director cannot reserve
+  // Sala 2 at the same time for case[1] (assigned to assistant).
+  await create(
+    draft({
+      date: '2099-01-09',
+      startTime: '10:00',
+      endTime: '11:00',
+      roomId: rooms[0].id,
+      kind: 'practice',
+      caseId: null,
+    }),
+    assistant,
+  );
+  await call(
+    'post',
+    '/agenda/reservations',
+    draft({
+      date: '2099-01-09',
+      startTime: '10:00',
+      endTime: '11:00',
+      roomId: rooms[1].id,
+      kind: 'consultation',
+      caseId: cases[1],
+    }),
+    director,
+  )
+    .expect(409)
+    .then((res) => expect(res.body.code).toBe('person_conflict'));
+});
 test('removes patient visibility after assignment ends without exposing names through shared details', async () => {
   const input = draft({
     date: '2099-01-15',

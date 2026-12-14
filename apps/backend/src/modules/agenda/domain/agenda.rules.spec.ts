@@ -38,6 +38,24 @@ describe('Room booking rules', () => {
       );
     },
   );
+  it('distinguishes past date from past start time on the current day', () => {
+    try {
+      schedule('2026-12-10', '15:05', '16:05', '2026-12-14T18:16:00Z');
+      expect.unreachable();
+    } catch (error) {
+      expect(error).toBeInstanceOf(AgendaError);
+      expect((error as AgendaError).fieldErrors).toEqual({ date: 'past_date' });
+    }
+    try {
+      schedule('2026-12-14', '13:00', '14:00', '2026-12-14T18:16:00Z');
+      expect.unreachable();
+    } catch (error) {
+      expect(error).toBeInstanceOf(AgendaError);
+      expect((error as AgendaError).fieldErrors).toEqual({
+        startTime: 'past_start',
+      });
+    }
+  });
   it('requires explicit permissions and limits global patient access to Director', () => {
     expect(canReadAgenda(identity)).toBe(true);
     expect(

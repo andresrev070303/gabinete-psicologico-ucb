@@ -53,10 +53,14 @@ function localDate(value: string): string {
 export function CaseWorkflowView({
   item,
   showCreator,
+  canEdit = false,
+  onEdit,
   onBack,
 }: {
   item: CaseWorkflow;
   showCreator: boolean;
+  canEdit?: boolean;
+  onEdit?: () => void;
   onBack: () => void;
 }) {
   const id = useId();
@@ -191,6 +195,9 @@ export function CaseWorkflowView({
       )}
 
       <div className="case-workspace-actions">
+        {canEdit && onEdit && (
+          <button type="button" onClick={onEdit}>Editar caso</button>
+        )}
         <button type="button" className="primary-button" onClick={onBack}>Volver a casos</button>
       </div>
     </section>
