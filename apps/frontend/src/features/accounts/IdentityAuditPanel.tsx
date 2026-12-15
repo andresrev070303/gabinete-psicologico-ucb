@@ -117,6 +117,7 @@ function AuditDetails() {
         {page && (
           <nav aria-label="Páginas de auditoría">
             <button
+              type="button"
               disabled={busy || page.page === 1}
               onClick={() => {
                 void load(page.page - 1);
@@ -126,6 +127,7 @@ function AuditDetails() {
             </button>
             <span>Página {page.page}</span>
             <button
+              type="button"
               disabled={busy || page.page * page.pageSize >= page.total}
               onClick={() => {
                 void load(page.page + 1);

@@ -953,3 +953,28 @@ test('creates director-assigned tasks and prevents time from being added to comp
   ).expect(200);
   await startTask(task).expect(409);
 });
+test('removes accounts from the practitioners directory when their role changes away from assistant or degree_student', async () => {
+  const former = await createStudent('assistant');
+  await call('post', '/practicum/placements', {
+    studentAccountId: former.id,
+  }).expect(201);
+  const before = (
+    await call('get', '/practicum/practitioners?limit=50').expect(200)
+  ).body;
+  expect(
+    before.items.some((item) => item.studentAccountId === former.id),
+  ).toBe(true);
+  await call(
+    'put',
+    `/accounts/${former.id}/roles`,
+    { roleCodes: ['psychologist'] },
+  ).expect(204);
+  const after = (
+    await call('get', '/practicum/practitioners?limit=50').expect(200)
+  ).body;
+  expect(
+    after.items.some((item) => item.studentAccountId === former.id),
+  ).toBe(false);
+  const catalog = (await call('get', '/practicum/catalog').expect(200)).body;
+  expect(catalog.students.some((item) => item.id === former.id)).toBe(false);
+});

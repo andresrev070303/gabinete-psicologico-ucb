@@ -193,7 +193,7 @@ function OwnAccessDetails({ onSessionEnded }: { onSessionEnded: () => void }) {
           id="own-contact-phone-error"
           message={fieldErrors.contactPhone}
         />
-        <button disabled={busy}>Guardar contacto</button>
+        <button type="submit" disabled={busy}>Guardar contacto</button>
       </form>
       <form
         aria-label="Cambiar mi contraseña"
@@ -280,7 +280,7 @@ function OwnAccessDetails({ onSessionEnded }: { onSessionEnded: () => void }) {
           message={fieldErrors.confirmation}
         />
         <p>Cambiar tu contraseña cierra todas tus sesiones.</p>
-        <button disabled={busy}>Cambiar mi contraseña</button>
+        <button type="submit" disabled={busy}>Cambiar mi contraseña</button>
       </form>
       <h4>Mis sesiones activas</h4>
       <ul>

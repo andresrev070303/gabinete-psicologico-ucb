@@ -122,13 +122,7 @@ const sectionsByRole: Readonly<Record<string, readonly WorkspaceSection[]>> = {
     'institutional',
   ],
   assistant: ['hours', 'agenda', 'cases', 'institutional'],
-  degree_student: [
-    'project',
-    'hours',
-    'my-practice',
-    'documents',
-    'institutional',
-  ],
+  degree_student: ['project', 'hours', 'documents', 'institutional'],
 };
 export function getNavigation(
   identity: WorkspaceIdentity,

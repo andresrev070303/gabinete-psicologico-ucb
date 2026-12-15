@@ -73,7 +73,7 @@ export class HolidayService {
     const updates = departments
       .map((result) => result.updatedAt)
       .filter((value): value is string => value !== null)
-      .sort();
+      .sort((left, right) => left.localeCompare(right));
     const items = [...snapshot.items, ...departmentalItems]
       .filter((item) => item.date >= query.from && item.date <= query.to)
       .sort(

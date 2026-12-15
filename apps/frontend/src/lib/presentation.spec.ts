@@ -40,5 +40,7 @@ describe('Spanish presentation', () => {
       'Actualización de registro',
     );
     expect(getAuditFieldLabel('given_names')).toBe('nombres');
+    expect(getAuditFieldLabel('password_hash')).toBe('contraseña');
+    expect(getAuditFieldLabel('token_hash')).toBe('credencial');
   });
 });

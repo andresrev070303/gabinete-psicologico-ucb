@@ -71,6 +71,7 @@ export function AuthenticationPanel({
           <p>Perfiles: {getRoleSummary(context.identity.roles)}</p>
           {context.error && <p role="alert">{context.error}</p>}
           <button
+            type="button"
             disabled={context.busy}
             onClick={() => {
               void endSession();

@@ -71,11 +71,19 @@ describe('Workspace navigation', () => {
     expect(items.find((item) => item.id === 'project')).toBeDefined();
   });
 
-  it('hides Mi práctica from assistant and enables Casos with cases.read', () => {
+  it('hides Mi práctica from assistant and degree_student and enables Casos with cases.read', () => {
     const items = getNavigation(identity(['assistant'], ['cases.read']));
     expect(items.find((item) => item.id === 'my-practice')).toBeUndefined();
     expect(items.find((item) => item.id === 'hours')?.label).toBe('Mis actividades y horas');
     expect(items.find((item) => item.id === 'cases')?.available).toBe(true);
+
+    const degreeItems = getNavigation(
+      identity(['degree_student'], ['practicum.read_own']),
+    );
+    expect(degreeItems.find((item) => item.id === 'my-practice')).toBeUndefined();
+    expect(degreeItems.find((item) => item.id === 'hours')?.available).toBe(
+      true,
+    );
   });
 
   it('keeps an account without a recognized role limited to home and its own profile', () => {

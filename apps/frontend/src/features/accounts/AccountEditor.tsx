@@ -354,7 +354,7 @@ export function AccountEditor({
             )}
             {feedbackFor('save')}
             <div className="account-management-actions">
-              <button disabled={busy}>
+              <button type="submit" disabled={busy}>
                 {busy && action === 'save' ? 'Guardando…' : 'Guardar cambios'}
               </button>
             </div>
@@ -418,7 +418,7 @@ export function AccountEditor({
                 message={disableErrors.confirmed}
               />
               {feedbackFor('disable')}
-              <button disabled={busy}>Desactivar cuenta</button>
+              <button type="submit" disabled={busy}>Desactivar cuenta</button>
             </form>
           )}
         {account.status !== 'active' &&
@@ -454,7 +454,7 @@ export function AccountEditor({
                 accesos revocados no se restablecen automáticamente.
               </p>
               {feedbackFor('reinvite')}
-              <button disabled={busy}>Crear nueva invitación</button>
+              <button type="submit" disabled={busy}>Crear nueva invitación</button>
             </form>
           )}
         {account.status === 'active' &&
@@ -498,7 +498,7 @@ export function AccountEditor({
                 message={resetErrors.confirmed}
               />
               {feedbackFor('reset')}
-              <button disabled={busy}>Emitir enlace de recuperación</button>
+              <button type="submit" disabled={busy}>Emitir enlace de recuperación</button>
             </form>
           )}
       </div>

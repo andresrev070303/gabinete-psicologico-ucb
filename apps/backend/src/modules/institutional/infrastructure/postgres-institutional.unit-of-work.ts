@@ -29,6 +29,8 @@ import {
   recordOrderTitle,
 } from './institutional.queries.js';
 
+const compareIds = (left: string, right: string) => left.localeCompare(right);
+
 export class PostgresInstitutionalUnitOfWork implements InstitutionalUnitOfWork {
   constructor(
     private readonly tx: AppTransaction,
@@ -219,7 +221,7 @@ export class PostgresInstitutionalUnitOfWork implements InstitutionalUnitOfWork 
       .update(
         JSON.stringify({
           ...input,
-          memberAccountIds: [...input.memberAccountIds].sort(),
+          memberAccountIds: [...input.memberAccountIds].sort(compareIds),
         }),
       )
       .digest('hex');
@@ -269,7 +271,7 @@ export class PostgresInstitutionalUnitOfWork implements InstitutionalUnitOfWork 
     const column = sql.identifier(definitions[key.kind].member);
     const ids = [
       ...new Set([...input.memberAccountIds, input.responsibleAccountId]),
-    ].sort();
+    ].sort(compareIds);
     await this.tx.execute(
       sql`UPDATE projects.institutional_team SET removed_at=clock_timestamp() WHERE ${column}=${key.id}::uuid AND removed_at IS NULL AND account_id NOT IN (${sql.join(
         ids.map((id) => sql`${id}::uuid`),

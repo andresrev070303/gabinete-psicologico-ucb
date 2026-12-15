@@ -260,6 +260,7 @@ export function AgendaCalendar({
         <p role="alert">
           {rooms.error}{' '}
           <button
+            type="button"
             onClick={() => {
               void rooms.refresh();
             }}
@@ -277,6 +278,7 @@ export function AgendaCalendar({
         <p role="alert">
           {reservations.error}{' '}
           <button
+            type="button"
             onClick={() => {
               void reservations.refresh();
             }}

@@ -22,6 +22,7 @@ import {
   PracticumError,
 } from '../domain/practicum.rules.js';
 import {
+  eligibleStudentCondition,
   entryColumns,
   entryCursor,
   entryPage,
@@ -46,8 +47,7 @@ export class PostgresPracticumUnitOfWork implements PracticumUnitOfWork {
     const students = await this.tx
       .execute<AccountOption>(sql`SELECT a.id,concat_ws(' ',person.given_names,person.family_names) AS name,a.email
       FROM iam.account a JOIN core.person person ON person.id=a.person_id
-      WHERE a.account_status='active' AND person.active AND EXISTS(SELECT 1 FROM iam.account_role ar JOIN iam.role r ON r.id=ar.role_id
-        WHERE ar.account_id=a.id AND ar.revoked_at IS NULL AND r.active AND r.code IN ('assistant','degree_student'))
+      WHERE ${eligibleStudentCondition}
       ORDER BY ${placementOrderName},a.id LIMIT 200`);
     return { students: students.rows };
   }
@@ -57,8 +57,7 @@ export class PostgresPracticumUnitOfWork implements PracticumUnitOfWork {
     );
     const result = await this.tx
       .execute(sql`SELECT a.id FROM iam.account a JOIN core.person person ON person.id=a.person_id
-      WHERE a.id=${id}::uuid AND a.account_status='active' AND person.active AND EXISTS(SELECT 1 FROM iam.account_role ar JOIN iam.role r ON r.id=ar.role_id
-        WHERE ar.account_id=a.id AND ar.revoked_at IS NULL AND r.active AND r.code IN ('assistant','degree_student'))`);
+      WHERE a.id=${id}::uuid AND ${eligibleStudentCondition}`);
     if (!result.rows.length)
       throw new PracticumError('invalid_input', {
         studentAccountId: 'invalid_choice',
@@ -87,8 +86,7 @@ export class PostgresPracticumUnitOfWork implements PracticumUnitOfWork {
       (SELECT count(*)::integer FROM practicum.activity_log l WHERE l.placement_id=p.id AND l.ended_at IS NOT NULL AND l.voided_at IS NULL) AS "entryCount",
       EXISTS(SELECT 1 FROM practicum.activity_log l WHERE l.placement_id=p.id AND l.ended_at IS NULL AND l.voided_at IS NULL) AS "hasRunningTimer"
       FROM iam.account a JOIN core.person person ON person.id=a.person_id LEFT JOIN practicum.placement p ON p.student_person_id=person.id
-      WHERE (p.id IS NOT NULL OR (a.account_status='active' AND person.active AND EXISTS(SELECT 1 FROM iam.account_role ar JOIN iam.role r ON r.id=ar.role_id
-        WHERE ar.account_id=a.id AND ar.revoked_at IS NULL AND r.active AND r.code IN ('assistant','degree_student'))))
+      WHERE ${eligibleStudentCondition}
       AND ${placementSearch(query.search)}
       ${cursor ? sql`AND (${placementOrderName},a.id)>(${cursor.sortName}::text COLLATE pg_catalog."es-x-icu",${cursor.id}::uuid)` : sql``}
       ORDER BY ${placementOrderName},a.id LIMIT ${query.limit + 1}`)

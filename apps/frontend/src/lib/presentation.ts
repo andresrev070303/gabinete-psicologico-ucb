@@ -66,14 +66,12 @@ const auditFieldLabels: Readonly<Record<string, string>> = {
   contact_phone: 'teléfono',
   email: 'correo',
   account_status: 'estado de la cuenta',
-  password_hash: 'contraseña',
   role_id: 'perfil',
   revoked_at: 'fecha de revocación',
   active: 'estado activo',
   last_login_at: 'último ingreso',
   updated_at: 'actualización',
   created_at: 'creación',
-  token_hash: 'credencial',
   expires_at: 'vencimiento',
   person_id: 'persona',
 };
@@ -92,5 +90,12 @@ export function getAuditActionLabel(action: string): string {
   );
 }
 export function getAuditFieldLabel(field: string): string {
-  return auditFieldLabels[field] ?? 'Otro campo';
+  switch (field) {
+    case 'password_hash':
+      return 'contraseña';
+    case 'token_hash':
+      return 'credencial';
+    default:
+      return auditFieldLabels[field] ?? 'Otro campo';
+  }
 }

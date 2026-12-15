@@ -53,6 +53,7 @@ export function ReservationDetailsDialog({
           <p role="alert">
             {resource.error}{' '}
             <button
+              type="button"
               onClick={() => {
                 void resource.refresh();
               }}

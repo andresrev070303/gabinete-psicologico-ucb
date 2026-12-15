@@ -112,11 +112,8 @@ export class PracticeWorkService {
       return { entry, serverNow: unit.now };
     });
   }
-  stop(
-    actor: PracticumActor,
-    id: string,
-    input: StopTimer = { stoppedAt: null },
-  ) {
+  stop(actor: PracticumActor, id: string, input?: StopTimer) {
+    const stoppedAt = input?.stoppedAt ?? null;
     return this.store.run(actor, 'track', async (unit) => {
       const { placement, entry } = await lockEntry(unit, id);
       if (placement.studentAccountId !== unit.identity.accountId)
@@ -126,7 +123,7 @@ export class PracticeWorkService {
       if (entry.endedAt !== null) return entry;
       const interval = new TimeInterval(
         entry.startedAt,
-        resolveStopTime(entry.startedAt, unit.now, input.stoppedAt),
+        resolveStopTime(entry.startedAt, unit.now, stoppedAt),
       );
       interval.assertNotFuture(unit.now);
       return unit.stopEntry(id, interval.endedAt!);

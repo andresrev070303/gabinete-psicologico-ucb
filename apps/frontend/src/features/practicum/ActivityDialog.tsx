@@ -83,11 +83,15 @@ export function ActivityDialog({
   const feedback = useActionFeedback();
   const { fieldErrors, setFieldErrors, clearFieldError } =
     useFieldErrors<string>();
+  const lockedRecipient = mode === 'assign' && !!placement;
   const loadRecipients = useCallback(
     (signal: AbortSignal) => getCatalog(signal),
     [],
   );
-  const recipients = usePracticumResource(loadRecipients, mode === 'assign');
+  const recipients = usePracticumResource(
+    loadRecipients,
+    mode === 'assign' && !placement,
+  );
   const load = useCallback(
     async (signal: AbortSignal) => {
       const target =
@@ -282,8 +286,9 @@ export function ActivityDialog({
                 {...props}
                 required
                 value={recipientId}
-                disabled={action.busy || recipients.busy}
+                disabled={lockedRecipient || action.busy || recipients.busy}
                 onChange={(event) => {
+                  if (lockedRecipient) return;
                   const nextRecipientId = event.target.value;
                   const acceptRecipient = () => {
                     setRecipientId(nextRecipientId);
@@ -304,20 +309,20 @@ export function ActivityDialog({
                   acceptRecipient();
                 }}
               >
-                <option value="">Seleccionar practicante</option>
-                {placement &&
-                  !recipients.data?.students.some(
-                    (student) => student.id === placement.studentAccountId,
-                  ) && (
-                    <option value={placement.studentAccountId}>
-                      {placement.studentName}
-                    </option>
-                  )}
-                {recipients.data?.students.map((student) => (
-                  <option key={student.id} value={student.id}>
-                    {student.name} · {student.email}
+                {lockedRecipient ? (
+                  <option value={placement.studentAccountId}>
+                    {placement.studentName} · {placement.studentEmail}
                   </option>
-                ))}
+                ) : (
+                  <>
+                    <option value="">Seleccionar practicante</option>
+                    {recipients.data?.students.map((student) => (
+                      <option key={student.id} value={student.id}>
+                        {student.name} · {student.email}
+                      </option>
+                    ))}
+                  </>
+                )}
               </select>
             )}
           </FormField>

@@ -756,4 +756,36 @@ describe('Independent practice activities', () => {
     expect(callsTo('/stop')).toHaveLength(1);
     expect(screen.queryByText('En curso')).toBeNull();
   });
+  it('locks the recipient to the chosen practitioner on row-level Asignar actividad while listing all on Crear actividad', async () => {
+    hasProfile = true;
+    render(<PracticumManagementPanel identity={director} />);
+    fireEvent.click(
+      await screen.findByRole('button', { name: 'Asignar actividad' }),
+    );
+    const dialog = await screen.findByRole('dialog', {
+      name: 'Asignar actividad',
+    });
+    const recipient = within(dialog).getByLabelText(
+      'Practicante',
+    ) as HTMLSelectElement;
+    expect(recipient.disabled).toBe(true);
+    expect(recipient.value).toBe('student');
+    expect(
+      within(recipient)
+        .getAllByRole('option')
+        .map((option) => option.textContent),
+    ).toEqual([`${profile.studentName} · ${profile.studentEmail}`]);
+    expect(callsTo('/catalog', 'GET')).toHaveLength(0);
+    await waitFor(() =>
+      expect(
+        (within(dialog).getByLabelText('Proyecto') as HTMLInputElement).disabled,
+      ).toBe(false),
+    );
+    fill('Extensión 2026', 'Taller asignado', 'Descripción asignada');
+    fireEvent.submit(
+      within(dialog).getByRole('form', { name: 'Datos de la actividad' }),
+    );
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(callsTo('/tasks')).toHaveLength(1);
+  });
 });
